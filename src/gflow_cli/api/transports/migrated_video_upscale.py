@@ -34,6 +34,7 @@ from gflow_cli.config import get_settings
 from gflow_cli.errors import (
     TransportTimeoutError,
     UpscaleUnavailableError,
+    WafRejectionError,
     WireFormatError,
     nothing_submitted,
 )
@@ -63,6 +64,7 @@ def export_timeout_s(scale_norm: str) -> float:
 
 VALID_VIDEO_SCALES = ("4k", "1080p", "720p", "270p")
 _EXPORT_RPCIDS = ("p0UkFb", "jwpduf")
+_UNUSUAL_ACTIVITY_REASON = "PUBLIC_ERROR_UNUSUAL_ACTIVITY"
 #: Minimum SHORT side of the exported track per MP4 scale. The short side is what
 #: "1080p" / "4k" names in either orientation, and it is what tells the upscale apart
 #: from the 720p original (1280x720) or 1080p (1920x1080).
@@ -235,6 +237,24 @@ def _export_refusal_listener(
             return
         for err in rpc_errors(text):
             if err.rpcid in _EXPORT_RPCIDS:
+                if _UNUSUAL_ACTIVITY_REASON in err.reasons:
+                    settle_exception(
+                        failed,
+                        WafRejectionError(
+                            detail=(
+                                f"Flow refused video export RPC {err.rpcid}: "
+                                f"{_UNUSUAL_ACTIVITY_REASON} (gRPC {err.code})"
+                            ),
+                            route=f"batchexecute:{err.rpcid}",
+                            remediation_hint=(
+                                "Flow's bot check scored this browser profile as unusual "
+                                "activity; nothing was charged. Wait a few hours before "
+                                "retrying on this profile, or use another profile. "
+                                "See KNOWN_ISSUES: PUBLIC_ERROR_UNUSUAL_ACTIVITY."
+                            ),
+                        ),
+                    )
+                    return
                 settle_exception(
                     failed,
                     WireFormatError(

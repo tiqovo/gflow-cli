@@ -19,6 +19,7 @@ from gflow_cli.errors import (
     TransportTimeoutError,
     UiSelectorDriftError,
     UpscaleUnavailableError,
+    WafRejectionError,
     WireFormatError,
 )
 from tests.api._upscale_fakes import FakeItem, emit_response, fake_page
@@ -419,3 +420,24 @@ async def test_open_download_menu_waits_for_clip_hydration_and_menu_settle(
     await mvu._open_download_menu(page, project_id=_PROJECT_ID, media_id=_MEDIA_ID)  # noqa: SLF001
     assert timeouts == [200, 500]
     assert page.response_handlers == []
+
+
+async def test_migrated_video_upscale_unusual_activity_raises_waf_rejection() -> None:
+    status = [
+        7,
+        None,
+        [["type.googleapis.com/google.rpc.ErrorInfo", ["PUBLIC_ERROR_UNUSUAL_ACTIVITY"]]],
+    ]
+    body = ")]}'\n\n1234\n" + json.dumps([["wrb.fr", "p0UkFb", None, None, None, status]])
+    holder: list = []
+
+    async def refuse() -> None:
+        await emit_response(holder[0], body, rpcid="p0UkFb")
+
+    page = fake_page([FakeItem("720p Upscaled", on_click=refuse)])
+    holder.append(page)
+
+    with pytest.raises(WafRejectionError, match="PUBLIC_ERROR_UNUSUAL_ACTIVITY") as exc_info:
+        await _run(page, "720p", timeout_s=30.0)
+    assert exc_info.value.route == "batchexecute:p0UkFb"
+    assert "Re-run the export" not in exc_info.value.remediation_hint
