@@ -819,6 +819,32 @@ async function waitForLocatorCondition(state, chain, mode, timeoutMs) {
   }
 }
 
+async function stableScrollAndRect(state, chain, timeoutMs) {
+  let info = await execLocatorOp(state, chain, "scroll_and_rect");
+  if (info.missing) return info;
+  let prev = info.rect;
+  const deadline = Date.now() + Math.min(timeoutMs ?? 30000, 1500);
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 50));
+    const cur = await execLocatorOp(state, chain, "rect");
+    if (cur.missing) return cur;
+    info = cur;
+    const r = cur.rect;
+    if (
+      r.width > 0 &&
+      r.height > 0 &&
+      Math.abs(r.x - prev.x) < 0.5 &&
+      Math.abs(r.y - prev.y) < 0.5 &&
+      Math.abs(r.width - prev.width) < 0.5 &&
+      Math.abs(r.height - prev.height) < 0.5
+    ) {
+      return cur;
+    }
+    prev = r;
+  }
+  return info;
+}
+
 async function handleRpc(op, params) {
   if (op === "init") {
     const p1 = task.page("p1");
@@ -1033,7 +1059,9 @@ async function handleRpc(op, params) {
     case "locator_click": {
       const timeout = params.timeout ?? 30000;
       await waitForLocatorCondition(state, params.chain, params.force ? "attached" : "enabled", timeout);
-      const info = await execLocatorOp(state, params.chain, "scroll_and_rect");
+      const info = params.force
+        ? await execLocatorOp(state, params.chain, "scroll_and_rect")
+        : await stableScrollAndRect(state, params.chain, timeout);
       if (info.missing) throw new Error("Locator matched no elements");
       const r = info.rect;
       const cx = r.x + r.width / 2;
