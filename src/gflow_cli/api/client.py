@@ -162,7 +162,7 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
                 logger.warning("incident.retention_error", exc_info=True)
         engine = active_engine()
         log_engine_selected(engine)
-        if engine == BrowserEngine.PATCHRIGHT:
+        if engine != BrowserEngine.PLAYWRIGHT:
             self._pw = await resolve_async_playwright(engine)().start()
         else:
             self._pw = await async_playwright().start()
@@ -298,6 +298,8 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
             # #1036: scheme://host:port (credentials are refused by Settings).
             proxy=proxy_spec.get("server"),
         )
+        if active_engine() == BrowserEngine.EGO:
+            return
         if wants_chrome and channel is None:
             msg = (
                 "Profile requests the 'chrome' browser strategy "
@@ -349,6 +351,8 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         Best-effort: any failure leaves the pre-read empty and the launch proceeds
         unchanged. Cheap where browser_cookie3 succeeds (no browser is launched).
         """
+        if active_engine() == BrowserEngine.EGO:
+            return
         try:
             from gflow_cli.auth.cookies import get_chrome_cookie_snapshot
 
@@ -383,7 +387,7 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         is safe to paste into a public issue. Pure best-effort: never raises,
         never breaks the launch.
         """
-        if self._context is None:
+        if self._context is None or active_engine() == BrowserEngine.EGO:
             return
         try:
             cookies = await self._context.cookies()

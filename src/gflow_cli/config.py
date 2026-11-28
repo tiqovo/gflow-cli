@@ -304,10 +304,13 @@ class BrowserEngine(StrEnum):
     the ``Runtime.enable`` CDP leak for stronger reCAPTCHA-Enterprise evasion on
     the headed path; it must be installed separately (``pip install 'gflow-cli[patchright]'``)
     and is NOT a headless unlock.
+    EGO drives the user's running ``ego lite`` browser via the ``ego-browser``
+    NodeJS SDK (TaskSpace isolation on the existing default profile).
     """
 
     PLAYWRIGHT = "playwright"
     PATCHRIGHT = "patchright"
+    EGO = "ego"
 
 
 class Settings(BaseSettings):
@@ -550,6 +553,13 @@ class Settings(BaseSettings):
             "Override via GFLOW_CLI_EGO_BINARY."
         ),
     )
+    ego_cli: Path | None = Field(
+        default=None,
+        description=(
+            "Optional path to the ego-browser CLI executable used by the 'ego' engine. "
+            "Override via GFLOW_CLI_EGO_CLI."
+        ),
+    )
 
     @field_validator("auth_browser", mode="before")
     @classmethod
@@ -560,7 +570,7 @@ class Settings(BaseSettings):
             return "auto"
         return v
 
-    @field_validator("ego_binary", mode="before")
+    @field_validator("ego_binary", "ego_cli", mode="before")
     @classmethod
     def _validate_ego_binary(cls, v: object) -> object:
         if isinstance(v, str):
@@ -685,12 +695,11 @@ class Settings(BaseSettings):
     browser_engine: BrowserEngine = Field(
         default=BrowserEngine.PLAYWRIGHT,
         description=(
-            "Browser automation engine: 'playwright' (default) or 'patchright'. "
+            "Browser automation engine: 'playwright' (default), 'patchright', or 'ego'. "
             "Patchright is an OPT-IN, drop-in patched Playwright (Chromium) that "
             "avoids the Runtime.enable CDP leak for stronger reCAPTCHA-Enterprise "
-            "evasion on the HEADED path. It must be installed separately "
-            "(`pip install 'gflow-cli[patchright]'`) and is NOT a headless unlock — the default "
-            "stays playwright and is unaffected. Override via GFLOW_CLI_BROWSER_ENGINE."
+            "evasion on the HEADED path. 'ego' drives the user's running ego lite "
+            "browser via `ego-browser nodejs` TaskSpaces. Override via GFLOW_CLI_BROWSER_ENGINE."
         ),
     )
     flow_host: Literal["auto", "flow.google.com", "labs.google"] = Field(

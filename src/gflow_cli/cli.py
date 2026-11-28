@@ -312,7 +312,12 @@ def _maybe_rename_first_profile(
 )
 def auth_login(profile: str | None, browser: str | None, account: str | None = None) -> None:
     """One-time interactive sign-in. Opens a browser window."""
-    from gflow_cli.browser_manager import is_chrome_available, is_ego_available
+    from gflow_cli.browser_manager import (
+        is_chrome_available,
+        is_ego_available,
+        is_ego_cli_available,
+    )
+    from gflow_cli.config import BrowserEngine
     from gflow_cli.errors import GFlowError, exit_code_for
 
     name = profile or _resolve_or_prompt(default_for_first_run="default")
@@ -327,7 +332,9 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
     elif selected_browser == "ego":
         console.print("Launching Ego browser...")
     else:  # auto
-        if is_chrome_available():
+        if get_settings().browser_engine == BrowserEngine.EGO and is_ego_cli_available():
+            console.print("Launching Ego browser...")
+        elif is_chrome_available():
             console.print("Launching real Chrome...")
         elif is_ego_available():
             console.print("Launching Ego browser...")

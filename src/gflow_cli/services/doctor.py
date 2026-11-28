@@ -46,6 +46,7 @@ import structlog
 # so tests patching gflow_cli._cli_helpers.safe_path_text reach this layer.
 from gflow_cli import _cli_helpers, browser_manager, profile_store
 from gflow_cli.api import flow_wire, model_catalog
+from gflow_cli.config import BrowserEngine
 from gflow_cli.data.store import DataStore, inspect_schema
 from gflow_cli.errors import DataStoreError, NetworkError, RateLimitError, SecurityError
 
@@ -458,8 +459,14 @@ def _check_browsers_missing(settings: Settings | None = None) -> list[Finding]:
         return []
     if (
         settings is not None
+        and settings.browser_engine == BrowserEngine.EGO
+        and browser_manager.is_ego_cli_available()
+    ):
+        return []
+    if (
+        settings is not None
         and settings.auth_browser == "ego"
-        and browser_manager.is_ego_available()
+        and (browser_manager.is_ego_available() or browser_manager.is_ego_cli_available())
     ):
         return []
     return [

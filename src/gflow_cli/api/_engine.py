@@ -176,8 +176,23 @@ def resolve_async_playwright(engine: BrowserEngine | str) -> Callable[[], Any]:
 
     For ``patchright``, raises :class:`BrowserEngineUnavailableError` (exit 24)
     with a pip remediation hint when the optional package is not installed. For
-    the default ``playwright`` engine, returns playwright's own factory.
+    ``ego``, returns ``async_ego_playwright`` or raises
+    :class:`BrowserEngineUnavailableError` if ``ego-browser`` CLI is missing.
     """
+    if engine == BrowserEngine.EGO:
+        from gflow_cli.browser_manager import is_ego_cli_available
+
+        if not is_ego_cli_available():
+            raise BrowserEngineUnavailableError(
+                detail="the 'ego-browser' CLI is not installed",
+                remediation_hint=(
+                    "Install ego-browser or set GFLOW_CLI_EGO_CLI, "
+                    "or unset GFLOW_CLI_BROWSER_ENGINE."
+                ),
+            )
+        from gflow_cli.api._ego_engine import async_ego_playwright
+
+        return async_ego_playwright
     if engine == BrowserEngine.PATCHRIGHT:
         try:
             mod = importlib.import_module("patchright.async_api")

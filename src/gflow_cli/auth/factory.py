@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 import structlog
 
-from gflow_cli.config import get_settings
+from gflow_cli.config import BrowserEngine, get_settings
 from gflow_cli.errors import ConfigurationError
 
 from .ego_browser import EgoBrowserStrategy
@@ -32,6 +32,8 @@ class AuthStrategyFactory:
         timeout = get_settings().auth_login_timeout
         # T2.4: auto mode probes for Real Chrome, then Ego browser, falling back to internal.
         if mode == "auto":
+            if get_settings().browser_engine == BrowserEngine.EGO and self._is_ego_available():
+                return EgoBrowserStrategy(timeout_seconds=timeout)
             if self._is_chrome_available():
                 return RealChromeStrategy(timeout_seconds=timeout)
             if self._is_ego_available():
@@ -76,7 +78,9 @@ class AuthStrategyFactory:
         return is_chrome_available()
 
     def _is_ego_available(self) -> bool:
-        """Probe for Ego browser (ego lite) via browser_manager."""
-        from gflow_cli.browser_manager import is_ego_available
+        """Probe for Ego browser (ego-browser SDK or ego lite executable)."""
+        from gflow_cli.browser_manager import is_ego_available, is_ego_cli_available
 
+        if get_settings().browser_engine == BrowserEngine.EGO and is_ego_cli_available():
+            return True
         return is_ego_available()

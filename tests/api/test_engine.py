@@ -10,8 +10,12 @@ engine-selection event carries no secrets.
 from __future__ import annotations
 
 import sys
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 from gflow_cli.api import _engine
 from gflow_cli.config import BrowserEngine, reset_settings
@@ -19,7 +23,7 @@ from gflow_cli.errors import EXIT_CODE_MAP, BrowserEngineUnavailableError
 
 
 @pytest.fixture(autouse=True)
-def _reset_settings_cache() -> None:
+def _reset_settings_cache() -> Iterator[None]:
     reset_settings()
     yield
     reset_settings()
@@ -35,10 +39,34 @@ def test_active_engine_reads_patchright_override(monkeypatch: pytest.MonkeyPatch
     assert _engine.active_engine() == BrowserEngine.PATCHRIGHT
 
 
+def test_active_engine_reads_ego_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GFLOW_CLI_BROWSER_ENGINE", "ego")
+    assert _engine.active_engine() == BrowserEngine.EGO
+
+
 def test_resolve_playwright_returns_playwright_factory() -> None:
     from playwright.async_api import async_playwright
 
     assert _engine.resolve_async_playwright(BrowserEngine.PLAYWRIGHT) is async_playwright
+
+
+def test_resolve_ego_returns_ego_factory_when_cli_available(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli.api._ego_engine import async_ego_playwright
+
+    monkeypatch.setattr("gflow_cli.browser_manager.is_ego_cli_available", lambda: True)
+    assert _engine.resolve_async_playwright(BrowserEngine.EGO) is async_ego_playwright
+
+
+def test_resolve_ego_missing_raises_typed_exit_24(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("gflow_cli.browser_manager.is_ego_cli_available", lambda: False)
+    with pytest.raises(BrowserEngineUnavailableError) as excinfo:
+        _engine.resolve_async_playwright(BrowserEngine.EGO)
+    hint = excinfo.value.remediation_hint or ""
+    assert "ego-browser" in hint
+    assert "GFLOW_CLI_EGO_CLI" in hint
+    assert EXIT_CODE_MAP[BrowserEngineUnavailableError] == 24
 
 
 def test_resolve_patchright_missing_raises_typed_exit_24(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -56,6 +84,7 @@ def test_resolve_patchright_missing_raises_typed_exit_24(monkeypatch: pytest.Mon
     [
         (BrowserEngine.PLAYWRIGHT, {}),
         (BrowserEngine.PATCHRIGHT, {"isolated_context": False}),
+        (BrowserEngine.EGO, {}),
     ],
 )
 def test_mint_evaluate_kwargs_per_engine(engine: BrowserEngine, expected: dict) -> None:

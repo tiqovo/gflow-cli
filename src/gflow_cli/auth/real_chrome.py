@@ -474,7 +474,13 @@ class RealChromeStrategy(AuthStrategy):
             await _await_chrome_close(proc, self._timeout_seconds, self._short_name)
         _console.print("\n[bold green]Browser closed.[/bold green] Verifying Flow session...")
 
-    async def _verify_and_record(self, profile_dir: Path) -> None:
+    async def _verify_and_record(
+        self,
+        profile_dir: Path,
+        *,
+        strategy_marker: str | None = None,
+        ego_session_marker: bool = False,
+    ) -> None:
         """Prove the on-disk profile carries a usable Flow session, and record it."""
         # Pre-write the Chrome marker so the verification fallback can use the
         # same channel gate if browser-cookie3 decryption fails. The marker must
@@ -487,7 +493,11 @@ class RealChromeStrategy(AuthStrategy):
         # profile (see [[real-browser-auth-mandatory]]).
         marker = profile_dir / ".gflow_browser_strategy"
         marker_preexisted = marker.exists()
-        marker.write_text(self.name, encoding="utf-8")
+        marker.write_text(strategy_marker or self.name, encoding="utf-8")
+        ego_marker = profile_dir / ".gflow_ego_session"
+        ego_marker_preexisted = ego_marker.exists()
+        if ego_session_marker:
+            ego_marker.write_text("1", encoding="utf-8")
         verified = False
         # #1400: the check could not run (the cookie read failed, or the profile is
         # held). That is no evidence of a missing session, and a rollback here sent
@@ -509,21 +519,24 @@ class RealChromeStrategy(AuthStrategy):
             # asyncio.CancelledError, both BaseException — also rolls back a
             # speculative write and never leaves an unverified profile claiming
             # the chrome strategy.
-            if not verified and not marker_preexisted and not unchecked:
-                marker.unlink(missing_ok=True)
-                # #644: this rollback flips channel_for_profile away from
-                # 'chrome', silently downgrading generation to bundled
-                # Chromium. It used to emit nothing, so the first real
-                # occurrence was only ever visible as a user report. `outcome`
-                # separates "the probe endpoint was unreachable" (labs.google's
-                # session BFF is the sole oracle, and the Flow frontend has
-                # already migrated off that host) from "genuinely signed out".
-                # It is an enum value — never response content.
-                logger.warning(
-                    "auth_chrome_marker_rolled_back",
-                    strategy=self.name,
-                    outcome=outcome,
-                )
+            if not verified and not unchecked:
+                if ego_session_marker and not ego_marker_preexisted:
+                    ego_marker.unlink(missing_ok=True)
+                if not marker_preexisted:
+                    marker.unlink(missing_ok=True)
+                    # #644: this rollback flips channel_for_profile away from
+                    # 'chrome', silently downgrading generation to bundled
+                    # Chromium. It used to emit nothing, so the first real
+                    # occurrence was only ever visible as a user report. `outcome`
+                    # separates "the probe endpoint was unreachable" (labs.google's
+                    # session BFF is the sole oracle, and the Flow frontend has
+                    # already migrated off that host) from "genuinely signed out".
+                    # It is an enum value — never response content.
+                    logger.warning(
+                        "auth_chrome_marker_rolled_back",
+                        strategy=self.name,
+                        outcome=outcome,
+                    )
         if status.authenticated:
             logger.info(
                 "auth_flow_session_verified",

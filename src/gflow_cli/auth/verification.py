@@ -639,6 +639,121 @@ async def _verify_migrated_host_fallback(
     )
 
 
+async def verify_ego_sdk_session(
+    profile_dir: Path,
+    *,
+    source: str = "ego",
+) -> FlowSessionStatus:
+    """Verify live Flow session in the running ``ego lite`` browser via TaskSpace SDK."""
+    from urllib.parse import urlsplit
+
+    from gflow_cli.api._ego_engine import async_ego_playwright
+    from gflow_cli.api.transports._common import flow_landing_kind
+    from gflow_cli.api.transports.migrated_composer import NEW_PROJECT_BUTTON
+    from gflow_cli.browser_manager import is_ego_cli_available
+
+    _validate_profile_in_home(profile_dir)
+    if not is_ego_cli_available():
+        return FlowSessionStatus(
+            outcome=FlowSessionOutcome.PROFILE_UNAVAILABLE,
+            user_email=None,
+            source=source,
+            cause="EgoCliUnavailable",
+        )
+
+    try:
+        async with ProfileLease(profile_dir), async_ego_playwright() as pw:
+            ctx = await pw.open_context()
+            try:
+                page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+                await page.goto(
+                    "https://flow.google.com/",
+                    wait_until="domcontentloaded",
+                    timeout=30_000,
+                )
+                landing = flow_landing_kind(page.url)
+                landed = urlsplit(page.url)
+                if landing == "signin":
+                    return FlowSessionStatus(
+                        outcome=FlowSessionOutcome.NO_SESSION,
+                        user_email=None,
+                        source=source,
+                    )
+                if landing in ("public", "unavailable") or landed.netloc != "flow.google.com":
+                    await page.goto(
+                        _MYACCOUNT_URL,
+                        wait_until="domcontentloaded",
+                        timeout=20_000,
+                    )
+                    if page.url.startswith(_MYACCOUNT_ORIGIN):
+                        found = find_emails(await page.content())
+                        email = Counter(found).most_common(1)[0][0] if found else None
+                        return FlowSessionStatus(
+                            outcome=FlowSessionOutcome.GOOGLE_SESSION_ONLY,
+                            user_email=email,
+                            source=source,
+                        )
+                    return FlowSessionStatus(
+                        outcome=FlowSessionOutcome.NO_SESSION,
+                        user_email=None,
+                        source=source,
+                    )
+
+                await page.locator(NEW_PROJECT_BUTTON).first.wait_for(
+                    state="visible",
+                    timeout=25_000,
+                )
+                landed = urlsplit(page.url)
+                if (landed.scheme, landed.netloc, landed.path) != (
+                    "https",
+                    "flow.google.com",
+                    "/",
+                ) or not await page.locator(NEW_PROJECT_BUTTON).first.is_visible():
+                    return FlowSessionStatus(
+                        outcome=FlowSessionOutcome.NO_SESSION,
+                        user_email=None,
+                        source=source,
+                    )
+
+                account = page.locator('a[href*="SignOutOptions"]').first
+                label = await account.get_attribute("aria-label") if await account.count() else ""
+                found = find_emails(label or "")
+                if not found:
+                    await page.goto(
+                        _MYACCOUNT_URL,
+                        wait_until="domcontentloaded",
+                        timeout=20_000,
+                    )
+                    if page.url.startswith(_MYACCOUNT_ORIGIN):
+                        found = find_emails(await page.content())
+                email = Counter(found).most_common(1)[0][0] if found else None
+                logger.info("auth_ego_sdk_workspace_verified", source=source)
+                return FlowSessionStatus(
+                    outcome=FlowSessionOutcome.AUTHENTICATED,
+                    user_email=email,
+                    source=source,
+                )
+            finally:
+                await ctx.close()
+    except ProfileLockedError:
+        raise
+    except PlaywrightError as exc:
+        logger.warning("auth_ego_sdk_unavailable", source=source, error=type(exc).__name__)
+        return FlowSessionStatus(
+            outcome=FlowSessionOutcome.PROFILE_UNAVAILABLE,
+            user_email=None,
+            source=source,
+            cause=type(exc).__name__,
+        )
+    except Exception as exc:
+        logger.warning("auth_ego_sdk_probe_error", source=source, error=type(exc).__name__)
+        return FlowSessionStatus(
+            outcome=FlowSessionOutcome.VERIFICATION_ERROR,
+            user_email=None,
+            source=source,
+        )
+
+
 async def verify_flow_profile(
     profile_dir: Path,
     *,
@@ -660,6 +775,11 @@ async def verify_flow_profile(
     a migrated-host fallback probe runs (see _verify_migrated_host_fallback).
     """
     _validate_profile_in_home(profile_dir)
+
+    from gflow_cli.browser_manager import ego_sdk_strategy_requested
+
+    if ego_sdk_strategy_requested(profile_dir):
+        return await verify_ego_sdk_session(profile_dir, source=source)
 
     status_code: int
     body: str

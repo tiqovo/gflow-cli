@@ -192,7 +192,7 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
 
         engine = active_engine()
         log_engine_selected(engine)
-        if engine == BrowserEngine.PATCHRIGHT:
+        if engine != BrowserEngine.PLAYWRIGHT:
             pw_factory = resolve_async_playwright(engine)
         elif async_playwright is None:  # pragma: no cover — install-time guard
             msg = (
@@ -234,12 +234,13 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
             executable_path = browser_target.get("executable_path")
             # #477: refuse a bundled-Chromium open of a profile last written by
             # a newer Chromium — downgrade cleanup can shred the session store.
-            if executable_path is not None:
-                ensure_profile_engine_compatible(
-                    profile_dir, channel, executable_path=executable_path
-                )
-            else:
-                ensure_profile_engine_compatible(profile_dir, channel)
+            if engine != BrowserEngine.EGO:
+                if executable_path is not None:
+                    ensure_profile_engine_compatible(
+                        profile_dir, channel, executable_path=executable_path
+                    )
+                else:
+                    ensure_profile_engine_compatible(profile_dir, channel)
             ctx = await pw.chromium.launch_persistent_context(
                 str(profile_dir),
                 headless=False,

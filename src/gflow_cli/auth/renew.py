@@ -138,6 +138,53 @@ async def _await_labs_refresh(page: Any, source: str) -> bool | None:
         await asyncio.sleep(_LABS_POLL_INTERVAL_S)
 
 
+async def _visit_flow_in_ego_sdk(profile_dir: Path, source: str) -> tuple[str | None, bool | None]:
+    from playwright.async_api import Error as PlaywrightError
+
+    from gflow_cli.api._ego_engine import async_ego_playwright
+    from gflow_cli.api.transports._common import FLOW_URL, flow_host_kind, flow_landing_kind
+
+    landing: str | None = None
+    labs_stale: bool | None = None
+    async with ProfileLease(profile_dir), async_ego_playwright() as pw:
+        ctx = await pw.open_context()
+        try:
+            page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+            try:
+                await page.goto(
+                    FLOW_URL, wait_until="domcontentloaded", timeout=_NAVIGATION_TIMEOUT_MS
+                )
+                try:
+                    await page.wait_for_load_state("networkidle", timeout=_SETTLE_TIMEOUT_MS)
+                except PlaywrightError:
+                    pass
+                landing = flow_landing_kind(page.url)
+                logger.info(
+                    "auth_renew_landed",
+                    source=source,
+                    host=flow_host_kind(page.url),
+                    landing=landing,
+                )
+            except PlaywrightError as exc:
+                logger.warning(
+                    "auth_renew_navigation_error", source=source, error=type(exc).__name__
+                )
+            try:
+                await page.goto(
+                    _LABS_HOME_URL,
+                    wait_until="domcontentloaded",
+                    timeout=_NAVIGATION_TIMEOUT_MS,
+                )
+                labs_stale = await _await_labs_refresh(page, source)
+            except PlaywrightError as exc:
+                logger.warning(
+                    "auth_renew_labs_session_error", source=source, error=type(exc).__name__
+                )
+        finally:
+            await ctx.close()
+    return landing, labs_stale
+
+
 async def renew_profile(profile_dir: Path, *, source: str = "renew") -> RenewResult:
     """Refresh ``profile_dir``'s session headlessly and report what was observed.
 
@@ -151,10 +198,12 @@ async def renew_profile(profile_dir: Path, *, source: str = "renew") -> RenewRes
     """
     from playwright.async_api import Error as PlaywrightError
 
+    from gflow_cli.api._engine import active_engine
     from gflow_cli.api.transports._common import FLOW_URL, flow_host_kind, flow_landing_kind
     from gflow_cli.browser_manager import (
         browser_proxy_kwargs,
         disable_features_args,
+        ego_sdk_strategy_requested,
         ensure_profile_engine_compatible,
         launch_browser_kwargs_for_profile,
     )
@@ -162,6 +211,11 @@ async def renew_profile(profile_dir: Path, *, source: str = "renew") -> RenewRes
 
     # Through the strategies module so tests patch one seam for every auth launch.
     from .strategies import async_playwright
+
+    if ego_sdk_strategy_requested(profile_dir) or active_engine() == BrowserEngine.EGO:
+        landing, labs_stale = await _visit_flow_in_ego_sdk(profile_dir, source)
+        verdict = await verify_flow_profile(profile_dir, source=source)
+        return RenewResult(verdict=verdict, landing=landing, labs_stale=labs_stale)
 
     browser_target = launch_browser_kwargs_for_profile(profile_dir)
     channel = browser_target.get("channel")

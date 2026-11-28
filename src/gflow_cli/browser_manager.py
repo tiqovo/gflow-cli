@@ -301,6 +301,43 @@ def resolved_ego_binary() -> str | None:
         return None
 
 
+def resolved_ego_cli() -> str | None:
+    """Return the ``ego-browser`` SDK CLI path, or ``None`` if unavailable. Never raises."""
+    for env_key in ("GFLOW_CLI_EGO_CLI", "EGO_BROWSER_CLI"):
+        env_override = os.environ.get(env_key, "").strip()
+        if env_override:
+            candidate = Path(env_override).expanduser()
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
+            return None
+
+    try:
+        from gflow_cli.config import get_settings
+
+        configured = get_settings().ego_cli
+    except Exception:  # noqa: BLE001 — allow isolated discovery without full Settings
+        configured = None
+    if configured is not None:
+        candidate = configured.expanduser()
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+
+    for raw_path in (
+        shutil.which("ego-browser"),
+        str(Path.home() / ".local" / "bin" / "ego-browser"),
+    ):
+        if raw_path:
+            candidate = Path(raw_path)
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
+    return None
+
+
+def is_ego_cli_available() -> bool:
+    """Return True if the ``ego-browser`` NodeJS SDK CLI is installed and executable."""
+    return resolved_ego_cli() is not None
+
+
 def window_position_args(position: str) -> list[str]:
     """Chrome args placing the headed generation window (#923); '' keeps Chrome's own.
 
@@ -358,6 +395,12 @@ def disable_features_args(engine: BrowserEngine | None = None) -> tuple[str, ...
     cannot be read as plain string literals, the switch is left out, which keeps the old
     (slow-close) behaviour rather than a wrong feature set.
     """
+    from gflow_cli.api._engine import active_engine
+    from gflow_cli.config import BrowserEngine
+
+    resolved = engine if engine is not None else active_engine()
+    if resolved == BrowserEngine.EGO:
+        return ()
     try:
         bundle = _engine_bundle(engine)
     except ImportError:  # the engine is not installed; its launch fails on its own
@@ -495,7 +538,12 @@ def chrome_strategy_requested(profile_dir: Path) -> bool:
 
 def ego_strategy_requested(profile_dir: Path) -> bool:
     """True if the profile's ``.gflow_browser_strategy`` marker requests Ego browser."""
-    return browser_strategy_for_profile(profile_dir) == "ego"
+    return browser_strategy_for_profile(profile_dir) in ("ego", "ego-sdk")
+
+
+def ego_sdk_strategy_requested(profile_dir: Path) -> bool:
+    """True if the profile's ``.gflow_browser_strategy`` marker uses the ``ego-browser`` SDK."""
+    return browser_strategy_for_profile(profile_dir) == "ego-sdk"
 
 
 def executable_for_profile(profile_dir: Path) -> str | None:

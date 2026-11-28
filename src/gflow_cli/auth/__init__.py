@@ -81,7 +81,17 @@ async def login(name: str = "default", browser: str = "auto", headless: bool = F
 
 def status(name: str = "default") -> dict[str, object]:
     """Lightweight check — does the profile dir exist and have cookies file?"""
+    from gflow_cli.browser_manager import ego_sdk_strategy_requested
+
     pdir = profile_dir(name)
+    ego_marker = pdir / ".gflow_ego_session"
+    if ego_sdk_strategy_requested(pdir) and ego_marker.is_file():
+        return {
+            "profile": str(pdir),
+            "exists": pdir.exists(),
+            "cookies_present": True,
+            "cookies_path": str(ego_marker),
+        }
 
     cookies_file: Path | None
     try:

@@ -14,8 +14,11 @@ from structlog.testing import capture_logs
 import gflow_cli.browser_manager as bm
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
+from gflow_cli.auth import AuthStrategyFactory
 from gflow_cli.auth import cookies as cookies_mod
 from gflow_cli.auth import renew as renew_mod
+from gflow_cli.auth import status as auth_status
+from gflow_cli.auth import verification as verification_mod
 from gflow_cli.auth.ego_browser import EgoBrowserStrategy
 from gflow_cli.auth.internal_chromium import login_launch_kwargs
 from gflow_cli.auth.verification import (
@@ -24,7 +27,7 @@ from gflow_cli.auth.verification import (
     _verify_migrated_host_fallback,
 )
 from gflow_cli.cli import main
-from gflow_cli.config import Settings, reset_settings
+from gflow_cli.config import BrowserEngine, Settings, reset_settings
 from gflow_cli.errors import AuthMissingError, ConfigurationError, ProfileEngineDowngradeError
 from gflow_cli.services.doctor import _check_browsers_missing
 
@@ -114,6 +117,31 @@ class TestEgoBinaryDiscovery:
             assert bm.is_ego_available() is False
             assert bm.resolved_ego_binary() is None
 
+    def test_resolved_ego_cli_discovery(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cli = tmp_path / "ego-browser"
+        cli.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        cli.chmod(0o755)
+
+        monkeypatch.setenv("GFLOW_CLI_EGO_CLI", str(cli))
+        assert bm.resolved_ego_cli() == str(cli)
+        assert bm.is_ego_cli_available() is True
+
+        monkeypatch.delenv("GFLOW_CLI_EGO_CLI", raising=False)
+        monkeypatch.delenv("EGO_BROWSER_CLI", raising=False)
+        with patch("gflow_cli.config.get_settings", return_value=Settings(ego_cli=cli)):
+            assert bm.resolved_ego_cli() == str(cli)
+
+        with patch("gflow_cli.config.get_settings", return_value=Settings(ego_cli=None)):
+            monkeypatch.setattr("gflow_cli.browser_manager.shutil.which", lambda _n: str(cli))
+            assert bm.resolved_ego_cli() == str(cli)
+
+            monkeypatch.setattr("gflow_cli.browser_manager.shutil.which", lambda _n: None)
+            with patch.object(bm.Path, "home", return_value=tmp_path / "empty_home"):
+                assert bm.resolved_ego_cli() is None
+                assert bm.is_ego_cli_available() is False
+
 
 class TestLaunchTargetAndGuard:
     def test_launch_browser_kwargs_for_ego_profile(
@@ -133,6 +161,23 @@ class TestLaunchTargetAndGuard:
         with capture_logs() as logs:
             assert bm.launch_browser_kwargs_for_profile(tmp_path) == {"channel": None}
         assert any(e["event"] == "browser_manager.ego_marker_but_unavailable" for e in logs)
+
+    def test_ego_sdk_strategy_marker_and_disable_features_for_ego_engine(
+        self, tmp_path: Path
+    ) -> None:
+        sdk_dir = tmp_path / "sdk"
+        sdk_dir.mkdir()
+        (sdk_dir / ".gflow_browser_strategy").write_text("ego-sdk", encoding="utf-8")
+        assert bm.ego_sdk_strategy_requested(sdk_dir) is True
+        assert bm.ego_strategy_requested(sdk_dir) is True
+
+        legacy_dir = tmp_path / "legacy"
+        legacy_dir.mkdir()
+        (legacy_dir / ".gflow_browser_strategy").write_text("ego", encoding="utf-8")
+        assert bm.ego_sdk_strategy_requested(legacy_dir) is False
+        assert bm.ego_strategy_requested(legacy_dir) is True
+
+        assert bm.disable_features_args(BrowserEngine.EGO) == ()
 
     def test_engine_downgrade_guard_skipped_for_executable_path(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -254,6 +299,75 @@ class TestEgoBrowserStrategy:
         argv = mock_exec.call_args.args
         assert argv[0] == "/fake/ego"
         assert not any("--remote-debugging-port" in a for a in argv)
+
+    @pytest.mark.asyncio
+    async def test_ego_sdk_login_writes_and_rolls_back_markers(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gflow_home = tmp_path / "gflow_home"
+        gflow_home.mkdir()
+        profile_dir = gflow_home / "profile_default"
+
+        page = MagicMock(name="ego_page")
+        page.url = "https://flow.google.com/"
+        page.goto = AsyncMock()
+        page.evaluate = AsyncMock(return_value=True)
+        btn = MagicMock(name="btn")
+        btn.count = AsyncMock(return_value=1)
+        btn.is_visible = AsyncMock(return_value=True)
+        loc = MagicMock(name="locator")
+        loc.first = btn
+        page.locator = MagicMock(return_value=loc)
+
+        ctx = MagicMock(name="ego_ctx")
+        ctx.pages = [page]
+        ctx.close = AsyncMock()
+        pw = MagicMock(name="ego_pw")
+        pw.open_context = AsyncMock(return_value=ctx)
+        cm = MagicMock(name="ego_cm")
+        cm.__aenter__ = AsyncMock(return_value=pw)
+        cm.__aexit__ = AsyncMock(return_value=None)
+
+        verified = FlowSessionStatus(
+            outcome=FlowSessionOutcome.AUTHENTICATED,
+            user_email="sdk@example.com",
+            source="ego",
+        )
+        sdk_settings = Settings(home=gflow_home, browser_engine=BrowserEngine.EGO)
+        monkeypatch.setattr("gflow_cli.auth.ego_browser.get_settings", lambda: sdk_settings)
+        monkeypatch.setattr("gflow_cli.auth.real_chrome.get_settings", lambda: sdk_settings)
+        monkeypatch.setattr("gflow_cli.auth.ego_browser.is_ego_cli_available", lambda: True)
+        monkeypatch.setattr("gflow_cli.api._ego_engine.async_ego_playwright", lambda: cm)
+        monkeypatch.setattr(
+            "gflow_cli.auth.real_chrome.verify_flow_profile",
+            AsyncMock(return_value=verified),
+        )
+        monkeypatch.setattr(
+            "gflow_cli.auth.strategies.async_playwright",
+            MagicMock(side_effect=AssertionError("must not call Playwright in ego-sdk mode")),
+        )
+
+        await EgoBrowserStrategy().login(profile_dir, headless=False)
+        ctx.close.assert_awaited_once()
+        assert (profile_dir / ".gflow_browser_strategy").read_text(encoding="utf-8") == "ego-sdk"
+        assert (profile_dir / ".gflow_ego_session").read_text(encoding="utf-8") == "1"
+        assert (profile_dir / ".gflow_account").read_text(encoding="utf-8") == "sdk@example.com"
+
+        # Unverified login must roll back both speculative markers.
+        profile_bad = gflow_home / "profile_bad"
+        unverified = FlowSessionStatus(
+            outcome=FlowSessionOutcome.NO_SESSION,
+            user_email=None,
+            source="ego",
+        )
+        monkeypatch.setattr(
+            "gflow_cli.auth.real_chrome.verify_flow_profile",
+            AsyncMock(return_value=unverified),
+        )
+        with pytest.raises(AuthMissingError):
+            await EgoBrowserStrategy().login(profile_bad, headless=False)
+        assert not (profile_bad / ".gflow_browser_strategy").exists()
+        assert not (profile_bad / ".gflow_ego_session").exists()
 
 
 class TestEgoRuntimeCallSites:
@@ -410,3 +524,54 @@ class TestCliConfigAndDoctorForEgo:
         monkeypatch.setattr(bm, "installed_chromium_version", lambda: None)
         monkeypatch.setattr(bm, "is_ego_available", lambda: True)
         assert _check_browsers_missing(Settings(auth_browser="ego")) == []
+
+        monkeypatch.setattr(bm, "is_ego_available", lambda: False)
+        monkeypatch.setattr(bm, "is_ego_cli_available", lambda: True)
+        assert _check_browsers_missing(Settings(browser_engine=BrowserEngine.EGO)) == []
+
+    @pytest.mark.asyncio
+    async def test_auth_status_factory_verify_and_renew_for_ego_sdk(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+        monkeypatch.setenv("GFLOW_CLI_BROWSER_ENGINE", "ego")
+        reset_settings()
+        try:
+            pdir = tmp_path / "profile_default"
+            pdir.mkdir()
+            (pdir / ".gflow_browser_strategy").write_text("ego-sdk", encoding="utf-8")
+            (pdir / ".gflow_ego_session").write_text("1", encoding="utf-8")
+
+            s = auth_status("default")
+            assert s["exists"] is True
+            assert s["cookies_present"] is True
+
+            monkeypatch.setattr(bm, "is_ego_cli_available", lambda: True)
+            assert isinstance(AuthStrategyFactory().create("auto"), EgoBrowserStrategy)
+
+            expected_status = FlowSessionStatus(
+                outcome=FlowSessionOutcome.AUTHENTICATED,
+                user_email="sdk@example.com",
+                source="status",
+            )
+            mock_verify_sdk = AsyncMock(return_value=expected_status)
+            monkeypatch.setattr(verification_mod, "verify_ego_sdk_session", mock_verify_sdk)
+            actual = await verification_mod.verify_flow_profile(pdir, source="status")
+            assert actual == expected_status
+            mock_verify_sdk.assert_awaited_once_with(pdir, source="status")
+
+            monkeypatch.setattr(
+                renew_mod,
+                "_visit_flow_in_ego_sdk",
+                AsyncMock(return_value=("app", False)),
+            )
+            monkeypatch.setattr(
+                renew_mod,
+                "verify_flow_profile",
+                AsyncMock(return_value=expected_status),
+            )
+            renewed = await renew_mod.renew_profile(pdir)
+            assert renewed.renewed is True
+            assert renewed.landing == "app"
+        finally:
+            reset_settings()
