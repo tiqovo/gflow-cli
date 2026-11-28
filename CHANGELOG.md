@@ -31,6 +31,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Social preview card ([#1511](https://github.com/ffroliva/gflow-cli/issues/1511)).** The landing page's `og:image` and `twitter:image` now point at a 1200x630 PNG served from the site root (`og-image.png`) in place of a WebP hosted on the `main` branch. `scripts/dev/render_social_card.py` renders it, and the 1280x640 repository social preview, from `docs/assets/social/card.html`.
 - **The MCP test suite registers every tool module before any test runs.** `tests/mcp/conftest.py` did not import `video_edit_tools` or `video_extend_tools`, so `test_cli_parity.py::test_mapped_tools_are_registered` failed when run on its own (`gflow_edit_video` and `gflow_extend_video` unregistered), or after a server-entry test had imported those modules under a patched server. Both modules are now imported at module level with the other tool modules, so they register against the real server in any test order. `test_cli_parity.py::test_conftest_imports_every_module_the_server_registers` compares the modules `_register_surfaces()` imports with the conftest imports, from source, and fails when conftest misses one.
 
+## [ego-v0.107.0] — 2026-11-28 (Fork Release — Ego Browser Edition)
+
+### Added
+
+- **Native Ego browser (`ego lite`) TaskSpace engine (`BrowserEngine.EGO`).** Added `_ego_engine.py` and `_ego_bridge.mjs` to drive a running, signed-in `ego lite` default profile through isolated `ego-browser nodejs` TaskSpaces — eliminating the need to install Google Chrome, download Playwright Chromium, or export cookies. Unsetting `GFLOW_CLI_BROWSER_ENGINE` (or setting `playwright` / `patchright`) preserves the upstream browser workflow untouched.
+- **Ego authentication strategy, configuration, and health checks.** Added `--browser ego` (`EgoBrowserStrategy` with `ego-sdk` session marker and Playwright `executable_path` fallback), `GFLOW_CLI_BROWSER_ENGINE=ego`, `GFLOW_CLI_AUTH_BROWSER=ego`, `GFLOW_CLI_EGO_CLI`, `GFLOW_CLI_EGO_BINARY`, `gflow doctor` Ego runtime checks, and bilingual (`README.md` / `README.zh-CN.md`) fork documentation and quick-start guides.
+
+### Fixed
+
+- **Ego Playwright bridge parity.** Aligned element visibility checks and `fill()` input handling with Playwright semantics, scoped Fetch interception patterns to avoid matching unrelated requests, and improved menu geometry stabilization (`stableScrollAndRect`) in `_ego_bridge.mjs`.
+- **Video upscale export hydration, menu click retry, timeout, and WAF classification.** Waits for `as29s` clip hydration before clicking export, retries the download menu click when `[role="menuitem"]` renders late, raises `_DEFAULT_TIMEOUT_S` from `120.0` to `240.0` for slower 720p/1080p MP4 exports, and classifies `PUBLIC_ERROR_UNUSUAL_ACTIVITY` export refusals (`p0UkFb` / `jwpduf`) as `WafRejectionError` instead of `WireFormatError` (universal parts submitted upstream in [`ffroliva/gflow-cli#1563`](https://github.com/ffroliva/gflow-cli/pull/1563) and [`#1564`](https://github.com/ffroliva/gflow-cli/pull/1564)).
+
 ## [0.107.0] — 2026-11-25
 
 ### Added

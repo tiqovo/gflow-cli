@@ -1,40 +1,54 @@
 <!-- mcp-name: io.github.ffroliva/gflow-cli -->
 
-# gflow-cli: MCP server and CLI for Google Flow (Veo 3.1, Omni, Nano Banana)
+# gflow-cli (Ego Browser Edition): MCP server and CLI for Google Flow
 
-**English** | [简体中文](https://github.com/ffroliva/gflow-cli/blob/develop/README.zh-CN.md)
+**English** | [简体中文](README.zh-CN.md)
 
-> **gflow-cli is an open-source MCP server and command-line tool that automates [Google Flow](https://labs.google/fx/tools/flow).** It generates Veo 3.1 and Omni video and Nano Banana and Imagen images from Claude Code, Claude Desktop, Cursor, Codex, VS Code or your terminal, billed to your own Google account's Flow credits. Use it as a Google Flow CLI or a Veo MCP server. Install it from PyPI with `uv tool install gflow-cli` (MIT, macOS, Windows and Linux).
+> **Maintained Fork of [`ffroliva/gflow-cli`](https://github.com/ffroliva/gflow-cli) with Native Ego Browser (`ego lite`) Support.**
+> Drive an already-running, already-signed-in **Ego browser (`ego lite`)** session via the `ego-browser` TaskSpace SDK — no Google Chrome install, no Playwright Chromium download, and no manual cookie export required — while preserving 100% compatibility with upstream Chrome, Playwright, and Patchright workflows.
 
-[![PyPI version](https://img.shields.io/pypi/v/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
-[![CI](https://github.com/ffroliva/gflow-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/ffroliva/gflow-cli/actions/workflows/ci.yml)
-[![Python versions](https://img.shields.io/pypi/pyversions/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
-[![PyPI downloads](https://static.pepy.tech/badge/gflow-cli/month)](https://pepy.tech/project/gflow-cli)
+[![Fork Release](https://img.shields.io/github/v/release/tiqovo/gflow-cli?include_prereleases&label=fork%20release)](https://github.com/tiqovo/gflow-cli/releases)
+[![Browser: Ego (ego lite)](https://img.shields.io/badge/browser-Ego%20(ego%20lite)-6e40c9)](docs/AUTHENTICATION.md)
+[![Upstream: ffroliva/gflow-cli](https://img.shields.io/badge/upstream-ffroliva%2Fgflow--cli-blue)](https://github.com/ffroliva/gflow-cli)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Status: beta](https://img.shields.io/badge/status-beta-blue.svg)](docs/PROJECT_STATUS.md)
-[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=ffroliva_gflow-cli&metric=coverage)](https://sonarcloud.io/component_measures?id=ffroliva_gflow-cli&metric=coverage)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/ffroliva/gflow-cli/badge)](https://scorecard.dev/viewer/?uri=github.com/ffroliva/gflow-cli)
-[![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/ffroliva/gflow-cli)
 
 <!-- Gold sponsors appear here: filled by scripts/ci/update_sponsors.py, empty until there is one. -->
 <!-- sponsors-gold:start -->
 
 <!-- sponsors-gold:end -->
 
-An independent project, not affiliated with Google. It drives your own signed-in Flow session in a real Chrome window, so Google's terms apply to your account: read the [DISCLAIMER](DISCLAIMER.md) and [ACCOUNT_SAFETY](docs/ACCOUNT_SAFETY.md).
+> **gflow-cli is an open-source MCP server and command-line tool that automates [Google Flow](https://labs.google/fx/tools/flow).** It generates Veo 3.1 and Omni video and Nano Banana and Imagen images from Claude Code, Claude Desktop, Cursor, Codex, VS Code, Antigravity, or your terminal, billed to your own Google account's Flow credits (MIT, macOS, Windows, and Linux).
+>
+> **Note:** Upstream PyPI (`uv tool install gflow-cli`) does **not** include the Ego browser engine. To get Ego support, install this fork from [Releases](https://github.com/tiqovo/gflow-cli/releases) or directly from GitHub (see [Install this fork (Ego Edition)](#install-this-fork-ego-edition)).
+
+An independent project, not affiliated with Google. It drives your own signed-in Flow session in Ego browser or a real Chrome window, so Google's terms apply to your account: read the [DISCLAIMER](DISCLAIMER.md) and [ACCOUNT_SAFETY](docs/ACCOUNT_SAFETY.md).
 
 ## gflow-cli at a glance
 
 | | |
 |---|---|
 | **What it is** | One Python package that is both a CLI (`gflow`) and an MCP server (`gflow mcp run`, `gflow serve`) for Google Flow |
-| **Agent surface** | **29 MCP tools** plus resources and prompts, over stdio and Streamable HTTP; listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.ffroliva/gflow-cli` |
+| **Fork highlight** | Native **Ego browser (`ego lite`)** engine (`BrowserEngine.EGO`) via `ego-browser` TaskSpaces + video upscale reliability fixes |
+| **Agent surface** | **29 MCP tools** plus resources and prompts, over stdio and Streamable HTTP; upstream listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.ffroliva/gflow-cli` |
 | **Terminal surface** | 70+ commands with typed exit codes, most with `--json` output; `gflow --help --json` prints the whole tree for agents |
 | **Video models** | Veo 3.1 Lite, Fast and Quality; Omni Flash and Omni 1.2 Flash (up to 15 s, up to 7 reference images) |
 | **Image models** | Nano Banana 2.1, Nano Banana Pro, Nano Banana 2 Lite, Imagen 4 |
-| **Works with** | Claude Code (plugin), Claude Desktop, Cursor, VS Code, Codex, any MCP client, shell scripts and CI |
+| **Works with** | Claude Code (plugin), Claude Desktop, Cursor, VS Code, Codex, Antigravity, any MCP client, shell scripts and CI |
 | **Cost** | Free and MIT-licensed. Video bills your own Flow credits; images spend no credits (they count against a daily image quota) |
-| **Maturity** | Releases are listed in the [changelog](https://github.com/ffroliva/gflow-cli/blob/main/CHANGELOG.md); every release since v0.54.0 is live-verified against real Google Flow before it ships |
+| **Upstream base** | Based on [`ffroliva/gflow-cli`](https://github.com/ffroliva/gflow-cli) `v0.107.0` ([changelog](CHANGELOG.md)); generic fixes are contributed back upstream |
+
+## What this fork adds (Ego Browser Edition)
+
+Why does this fork implement a dedicated `ego` engine instead of simply passing `--executable-path` to Playwright? On macOS/desktop, a running `ego lite.app` already holds the single-instance Mach service lock (`com.citrolabs.ego.lite.ego-browser`), so spawning a second headed browser via Playwright hits `TimeoutError` and cannot share your active session. Driving `ego lite` through `ego-browser nodejs` isolated **TaskSpaces** reuses your live signed-in profile cleanly with zero extra browser downloads.
+
+| Area | What this fork adds over upstream `ffroliva/gflow-cli` | Upstream status |
+|---|---|---|
+| **Native Ego TaskSpace Engine (`BrowserEngine.EGO`)** | Full Playwright-compatible async adapter ([`_ego_engine.py`](src/gflow_cli/api/_ego_engine.py) + [`_ego_bridge.mjs`](src/gflow_cli/api/_ego_bridge.mjs)) running isolated TaskSpaces inside your live `ego lite` session: Fetch interception, visibility & `fill()` parity, stable geometry scroll/click, and response listeners. | Fork-specific (requires local `ego lite` / `ego-browser` runtime) |
+| **Ego Auth, Doctor & Fallback** | `--browser ego`, `GFLOW_CLI_BROWSER_ENGINE=ego`, `GFLOW_CLI_AUTH_BROWSER=ego`, `GFLOW_CLI_EGO_CLI` / `GFLOW_CLI_EGO_BINARY`, `gflow doctor` Ego checks, and `executable_path` fallback when `ego lite` is closed. | Fork-specific |
+| **Video Upscale Reliability** | Waits for `as29s` clip hydration before clicking download, retries download menu clicks when menu items render late, raises default MP4 export timeout to `240s` for 720p/1080p clips, and classifies `PUBLIC_ERROR_UNUSUAL_ACTIVITY` as `WafRejectionError`. | Generic fixes submitted upstream: [#1563](https://github.com/ffroliva/gflow-cli/pull/1563) · [#1564](https://github.com/ffroliva/gflow-cli/pull/1564) |
+| **100% Upstream Compatibility** | Unset `GFLOW_CLI_BROWSER_ENGINE` (or set `playwright` / `patchright`) and `--browser chrome` works identically to upstream. | Same as upstream |
 
 ## What can gflow-cli do?
 
@@ -47,107 +61,134 @@ An independent project, not affiliated with Google. It drives your own signed-in
 - **Rewrite prompts**: `--tool creative-director` and two other built-in prompt tools (`reverse-engineer`, `storyboard`), or your own ([TOOLS](docs/TOOLS.md)).
 - **Track spend and media**: the Veo credit balance (`gflow credits`), a local media catalog (`gflow data`), a health check (`gflow doctor`), and output to S3, MinIO or Google Cloud Storage.
 
-Features on the way are tracked in [#1367](https://github.com/ffroliva/gflow-cli/issues/1367).
+Upstream planned features are tracked in [ffroliva/gflow-cli#1367](https://github.com/ffroliva/gflow-cli/issues/1367); fork-specific issues can be filed at [tiqovo/gflow-cli/issues](https://github.com/tiqovo/gflow-cli/issues).
 
-## How do I connect Claude Code, Cursor or Codex to Google Flow?
+## Install this fork (Ego Edition)
 
-Install gflow-cli and sign in once, then register the MCP server with your client.
+> **Important:** `uv tool install gflow-cli` pulls from upstream PyPI and does **not** contain Ego browser support. Always install from this fork's GitHub Release wheel, git branch, or local clone with `--with playwright==1.61.0`.
+
+### Option A · Install from GitHub Release wheel (recommended)
 
 ```bash
-uv tool install gflow-cli
-gflow auth login --browser chrome
+uv tool install --force --with playwright==1.61.0 \
+  https://github.com/tiqovo/gflow-cli/releases/download/ego-v0.107.0/gflow_cli-0.107.0-py3-none-any.whl
 ```
 
-| Client | One step |
-|---|---|
-| **Claude Code** | `/plugin marketplace add ffroliva/gflow-cli` then `/plugin install gflow@gflow-cli` (adds the MCP server plus the `gflow-cli` and `video-production` skills) |
-| **Claude Desktop** | `gflow mcp setup` |
-| **Cursor** | `gflow mcp setup --target cursor` |
-| **VS Code** | `gflow mcp setup --target vscode` |
-| **Codex** | Skills: from a clone, `codex plugin marketplace add .` then `codex plugin add gflow@gflow-cli`; MCP: register `gflow mcp run` as a stdio server |
-| **Any MCP client** | command `uvx`, arguments `gflow-cli mcp run`; or `gflow serve` for Streamable HTTP at `/mcp` |
-| **OpenAI SDK code** | `gflow serve`, then `base_url="http://127.0.0.1:8000/v1"`: `POST /v1/images/generations` with Flow image models, `b64_json` responses ([docs/MCP.md](docs/MCP.md#openai-compatible-image-endpoint)) |
+### Option B · Install latest `develop` directly from GitHub
 
-The Claude Code plugin ships disabled, because enabling it starts a server that can spend your Veo credits. For a hard guarantee, register `gflow mcp run --no-spend`, which never registers the credit-spending tools. Full setup: [docs/MCP.md](docs/MCP.md).
+```bash
+uv tool install --force --with playwright==1.61.0 \
+  "git+https://github.com/tiqovo/gflow-cli.git@develop"
+```
 
-## 60-second quick start
+### Option C · Install from a local checkout
+
+```bash
+git clone https://github.com/tiqovo/gflow-cli.git
+cd gflow-cli
+uv tool install --force --with playwright==1.61.0 .
+```
+
+> **Why `--with playwright==1.61.0`?** `uv tool install <path-or-url>` **ignores `uv.lock`** and resolves dependencies from `pyproject.toml` ranges. Pinning `playwright==1.61.0` keeps the exact browser driver revision tested by `gflow-cli`. Check what you have with `uv tool run --from gflow-cli python -c "import importlib.metadata as m; print(m.version('playwright'))"`.
+
+## 60-second quick start (Ego Browser)
 
 **Before you install**, check that you have:
 
 - Python 3.11 or newer (`uv tool install` fetches it) and [`uv`](https://docs.astral.sh/uv/getting-started/installation/);
-- Google Chrome (sign-in and generation drive a real Chrome window);
-- a display for the one-time sign-in (on Linux servers, Xvfb);
+- **Ego browser (`ego lite`)** running and signed in to [flow.google.com](https://flow.google.com) in your default profile, plus the `ego-browser` CLI on `PATH` (or `~/.local/bin/ego-browser`, or set `GFLOW_CLI_EGO_CLI`);
 - a Google account with Flow access, in a [region where Google offers Flow](https://support.google.com/flow/answer/16353544).
 
-If PyPI, the Chromium download or Google is not reachable directly, read [Behind a proxy or a package mirror](https://github.com/ffroliva/gflow-cli/blob/develop/docs/USER_GUIDE.md#15-behind-a-proxy-or-a-package-mirror) first.
-
-Compatible with **macOS** (Apple Silicon & Intel), **Windows**, and **Linux** (x86_64 / Xvfb).
-
 ```bash
-# 1 · Install (uv recommended; also: pip install gflow-cli)
-uv tool install gflow-cli
-uv tool run --from gflow-cli playwright install chromium     # one-time, ~150 MB
-# optional extras: 'gflow-cli[tts]' for `audio narrate` (Edge), 'gflow-cli[chain]' for `video chain`/`assemble`/`captions`
-# later: `gflow update` upgrades in place (other commands show a banner when a newer release is out)
-# Windows pip install at 0.99.0 or older? Upgrade once by hand first (#1298):
-#   close every gflow process, then <venv>\Scripts\python.exe -m pip install --upgrade gflow-cli
-#   (keep your extras in the spec, e.g. "gflow-cli[patchright]", or their pins stay behind)
-#   (a --user install: py -3.X -m pip install --user --upgrade gflow-cli; see https://github.com/ffroliva/gflow-cli/blob/main/docs/USAGE.md#gflow-update)
+# 1 · Point gflow at your running Ego browser (add to ~/.zshrc or $GFLOW_CLI_HOME/.env)
+export GFLOW_CLI_BROWSER_ENGINE=ego
+export GFLOW_CLI_AUTH_BROWSER=ego
+export GFLOW_CLI_WIRE_READS=0          # optional: keep all reads inside your running Ego session
 
-# 2 · Authenticate (one-time, opens a real Chrome window)
-# Behind a proxy (e.g. Clash)? Set GFLOW_CLI_BROWSER_PROXY=http://127.0.0.1:7897 first; mirrors and details: docs/USER_GUIDE.md#15-behind-a-proxy-or-a-package-mirror
-gflow auth login --browser chrome
-
-# Check the session (spends nothing)
+# 2 · Verify & bind your running Ego session (no Chrome install or Chromium download needed)
+gflow auth login --browser ego         # attaches via ego-browser TaskSpaces and writes profile marker
 gflow auth status
-gflow credits user          # Veo credit balance (no browser when the direct read is on and the saved session is accepted; spends nothing)
-gflow capabilities          # what gflow can drive here: yes/no/partial per capability (no call to Flow)
-gflow models list           # image and video models, aliases, durations (no call to Flow)
-gflow doctor                # read-only pre-flight check; exit 33 means it found something to fix, not a crash
-# Every error says whether Flow may have charged you and what to do next: docs/ERRORS.md
+gflow credits user                     # Veo credit balance (spends nothing)
+gflow doctor                           # pre-flight check including Ego CLI & browser status
 
 # 3 · Generate
 gflow image t2i "a hot air balloon over Tokyo at sunrise"
-# or:
 gflow video t2v "Slow cinematic push-in on a sunlit forest clearing" --aspect 16:9
-# or mint a reusable Character (face + body reference); it needs a project id:
-# `gflow project create` makes a project; `gflow project list` shows the projects recorded in the local catalog
+# or upscale a video clip (includes fork's hydration + 240s MP4 export fixes):
+gflow video upscale <media-id> --scale 720p
+```
+
+### Ego environment variables
+
+| Variable | Values / Default | Purpose |
+|---|---|---|
+| `GFLOW_CLI_BROWSER_ENGINE` | `playwright` (default) \| `patchright` \| `ego` | Set `ego` to drive your running `ego lite` via `ego-browser` TaskSpaces. |
+| `GFLOW_CLI_AUTH_BROWSER` | `auto` (default) \| `chrome` \| `ego` \| `internal` | Default `--browser` strategy for `gflow auth login`. |
+| `GFLOW_CLI_WIRE_READS` | `1` (default) \| `0` | Optional: set `0` to route balance/catalog reads through the active Ego browser session. |
+| `GFLOW_CLI_EGO_CLI` | Path (auto-detects `PATH` & `~/.local/bin/ego-browser`) | Override path to the `ego-browser` NodeJS SDK CLI binary. |
+| `GFLOW_CLI_EGO_BINARY` | Path (optional) | Override path to the `ego lite` desktop executable (used for Playwright `executable_path` fallback). |
+
+See [docs/CONFIGURATION.md](docs/CONFIGURATION.md#gflow_cli_browser_engine) and [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) for complete reference details.
+
+## How do I connect Claude Code, Cursor, Codex, or Antigravity?
+
+After installing this fork and running `gflow auth login --browser ego`, register the MCP server with your AI client. Pass the Ego environment variables in your MCP server `env` block (MCP clients do not read `.env` from your shell's working directory) or save them into `$GFLOW_CLI_HOME/.env`:
+
+```json
+{
+  "mcpServers": {
+    "gflow": {
+      "command": "gflow",
+      "args": ["mcp", "run"],
+      "env": {
+        "GFLOW_CLI_BROWSER_ENGINE": "ego",
+        "GFLOW_CLI_AUTH_BROWSER": "ego",
+        "GFLOW_CLI_WIRE_READS": "0"
+      }
+    }
+  }
+}
+```
+
+| Client | Setup |
+|---|---|
+| **Claude Code** | From a local clone of this repo: `/plugin marketplace add .` then `/plugin install gflow@gflow-cli` (adds the MCP server plus `gflow-cli` and `video-production` skills) |
+| **Claude Desktop** | `gflow mcp setup` (then add `GFLOW_CLI_BROWSER_ENGINE=ego` in config `env` or `$GFLOW_CLI_HOME/.env`) |
+| **Cursor** | `gflow mcp setup --target cursor` |
+| **VS Code** | `gflow mcp setup --target vscode` |
+| **Codex** | Skills: from a clone, `codex plugin marketplace add .` then `codex plugin add gflow@gflow-cli`; MCP: register `gflow mcp run` as a stdio server |
+| **Any MCP client** | command `gflow`, arguments `mcp run` (stdio); or `gflow serve` for Streamable HTTP at `/mcp` |
+| **OpenAI SDK code** | `gflow serve`, then `base_url="http://127.0.0.1:8000/v1"`: `POST /v1/images/generations` with Flow image models, `b64_json` responses ([docs/MCP.md](docs/MCP.md#openai-compatible-image-endpoint)) |
+
+To guarantee an agent cannot spend Veo credits, register `gflow mcp run --no-spend`, which omits all credit-spending tools. Full setup: [docs/MCP.md](docs/MCP.md).
+
+## Standard Chrome / Playwright quick start (upstream mode)
+
+If you prefer Google Chrome or Playwright Chromium (or are running without Ego browser), unset `GFLOW_CLI_BROWSER_ENGINE` (default `playwright`) and run:
+
+```bash
+# Optional one-time Playwright Chromium download (~150 MB) if not using system Chrome:
+uv tool run --from gflow-cli playwright install chromium
+
+# Behind a proxy (e.g. Clash)? Set GFLOW_CLI_BROWSER_PROXY=http://127.0.0.1:7897 first
+# Details: docs/USER_GUIDE.md#15-behind-a-proxy-or-a-package-mirror
+gflow auth login --browser chrome
+
+# Check session & run
+gflow auth status
+gflow capabilities          # what gflow can drive here: yes/no/partial per capability (no call to Flow)
+gflow models list           # image and video models, aliases, durations (no call to Flow)
+gflow image t2i "a hot air balloon over Tokyo at sunrise"
 gflow character create --project <project-id> --name "Aria" --face-prompt "..." --body-prompt "..."
 ```
 
-Outputs land under `$GFLOW_CLI_OUTPUT_DIR` (default: `gflow-cli` in your platform's Downloads folder, typically `~/Downloads/gflow-cli`), or you can route them to S3, MinIO, or Google Cloud Storage with [`GFLOW_CLI_STORAGE_URI`](docs/EXTERNAL_STORAGE.md). The first call takes 30 to 90 seconds while Chromium warms up; later calls reuse the warm session.
+Outputs land under `$GFLOW_CLI_OUTPUT_DIR` (default: `gflow-cli` in your platform's Downloads folder, typically `~/Downloads/gflow-cli`), or route them to S3, MinIO, or Google Cloud Storage with [`GFLOW_CLI_STORAGE_URI`](docs/EXTERNAL_STORAGE.md).
 
 To save one result at an exact path, pass `--out-file PATH` (for example `gflow image t2i "..." --out-file hero.png`). Use `-o/--output` to select the output format (`json|table|id`). Non-format arguments to `-o` fail fast with exit 2 reminding you to use `--out-file`. See [USAGE](docs/USAGE.md#gflow-image-t2i).
 
-Scripts that branch on exit codes can opt in to the stable core now (0 ok, 1 error, 2 usage, 3 auth, 130 interrupted) by setting `GFLOW_CLI_EXIT_CODES=2`. It becomes the default in a later release. See [ERRORS: the stable core](docs/ERRORS.md#exit-codes-the-stable-core-opt-in-in-this-release).
+Scripts that branch on exit codes can opt in to the stable core now (`0` ok, `1` error, `2` usage, `3` auth, `130` interrupted) by setting `GFLOW_CLI_EXIT_CODES=2`. See [ERRORS: the stable core](docs/ERRORS.md#exit-codes-the-stable-core-opt-in-in-this-release).
 
-> **Why `--browser chrome`?** It is the only strategy that marks the profile as a real-Chrome profile, which is what later generation runs open it with. The default `auto` picks it whenever Chrome is installed — see [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
-
-### Using Ego browser (this fork)
-
-This fork adds native support for **Ego browser (`ego lite`)** via the `ego-browser` TaskSpace SDK so you can drive an already running, already signed-in `ego lite` session without installing Google Chrome, downloading Playwright Chromium, or exporting cookies:
-
-```bash
-export GFLOW_CLI_BROWSER_ENGINE=ego
-export GFLOW_CLI_AUTH_BROWSER=ego
-export GFLOW_CLI_WIRE_READS=0          # optional: keep all reads in the running Ego session
-
-gflow auth login --browser ego         # attaches to running ego lite default profile via TaskSpaces
-gflow auth status
-gflow credits user
-```
-
-See [docs/CONFIGURATION.md](docs/CONFIGURATION.md#gflow_cli_browser_engine) and [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) for `GFLOW_CLI_EGO_BINARY` / `GFLOW_CLI_EGO_CLI` options and fallback modes.
-
-> **Installing from a local checkout?** `uv tool install <path>` **ignores `uv.lock`** and resolves dependencies from the `pyproject.toml` ranges, so it can hand you a Playwright build this project has never tested. Playwright ships the browser driver, and an untested minor can wedge a generation silently. Carry the locked version explicitly:
->
-> ```bash
-> uv tool install --force --with playwright==1.61.0 .
-> ```
->
-> Installing from PyPI (`uv tool install gflow-cli`) is unaffected — the published range is upper-bounded. Check what you actually have with `uv tool run --from gflow-cli python -c "import importlib.metadata as m; print(m.version('playwright'))"`.
-
-For the full 10-minute walkthrough with troubleshooting and multi-account setup, see **[USER_GUIDE: Journey 1](docs/USER_GUIDE.md#journey-1--first-time-setup-10-minutes)**.
+For the full 10-minute walkthrough with troubleshooting, proxy/mirror config, and multi-account setup, see **[USER_GUIDE: Journey 1](docs/USER_GUIDE.md#journey-1--first-time-setup-10-minutes)**.
 
 ## Which Google Flow models does gflow-cli support?
 
@@ -176,25 +217,26 @@ Video comes in 16:9 and 9:16; images in 16:9, 4:3, 1:1, 3:4 and 9:16. Which mode
 - **Cost before commitment on multi-clip runs.** `video chain`, `video extend` and `movie run` take `--dry-run` to show the plan without submitting anything, and `chain` and `extend` ask before they spend.
 - **Never billed twice.** A billed request is sent once and never retried automatically, and `gflow run --resume` regenerates only the rows the local catalog does not already hold.
 - **Every error says whether you were charged.** Errors carry `charged: yes | no | maybe` and a `next_action` (`retry`, `reauth`, `reconcile`) in both the CLI's `--json` output and MCP replies ([ERRORS](docs/ERRORS.md)).
-- **Paced like a person.** gflow uses a real Chrome window with randomised interaction timing and paced submissions. It does no IP rotation, uses no proxy unless you set one, and does no fingerprint spoofing by default ([ACCOUNT_SAFETY](docs/ACCOUNT_SAFETY.md)).
+- **Paced like a person.** gflow uses your real Ego or Chrome browser with randomised interaction timing and paced submissions. It does no IP rotation, uses no proxy unless you set one, and does no fingerprint spoofing by default ([ACCOUNT_SAFETY](docs/ACCOUNT_SAFETY.md)).
 - **Fails loudly.** When Flow's interface changes, the run stops with a distinct exit code (selector drift is exit 23) instead of guessing.
 
 ## How does gflow-cli compare with other Google Flow automation tools?
 
 Compared from each project's own README on 2026-11-25. "—" means that README does not state it.
 
-| | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
+| | gflow-cli (this fork) | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
 | Surfaces | CLI and MCP server (29 tools), parity enforced in CI | MCP server, local web panel | MCP server | CLI, MCP server (5 tools), OpenAI-compatible REST API | CLI | Chrome extension, local REST API, dashboards |
-| Install | `uv tool install gflow-cli` (PyPI) | git clone, npm build | npm, binaries | clone, `pip install -e`, unpacked Chrome extension, bridge process | npm | git clone, load unpacked extension |
-| Official MCP Registry | Yes | — | — | — | no MCP | no MCP |
+| Browser runtime | **Ego (`ego lite` TaskSpace)**, system Chrome, Playwright/Patchright | — | — | Chrome extension | — | Chrome extension |
+| Install | Release wheel / git (`uv tool install --with playwright==1.61.0 ...`) | git clone, npm build | npm, binaries | clone, `pip install -e`, unpacked Chrome extension, bridge process | npm | git clone, load unpacked extension |
+| Official MCP Registry | Upstream (`io.github.ffroliva/gflow-cli`) | — | — | — | no MCP | no MCP |
 | MCP over HTTP | Yes (`gflow serve`) | — | — | SSE (per its `docs/MCP_GUIDE.md`) | no MCP | no MCP |
-| macOS / Windows / Linux | All three | macOS, Windows | All three | — | — | macOS, Linux; Windows through WSL or Git Bash |
+| macOS / Windows / Linux | All three (Ego TaskSpace tested on macOS) | macOS, Windows | All three | — | — | macOS, Linux; Windows through WSL or Git Bash |
 | Licence | MIT | — | MIT | MIT (README; no licence file in the repository) | MIT | MIT |
 | Video, image, start/end frames, references | Yes | Yes | Yes | Text- and image-to-video, text-to-image | Yes | Yes |
 | Extend past 8 s | Yes | Yes | Yes | — | Yes (to 148 s) | — |
 | Characters | Yes | Yes, with edit | Yes, with edit | — | Yes | Yes |
-| Upscale | Video 4K/1080p, image 2K/4K | 1080p, 2K | — | — | 2K, 4K | Image 2K/4K export; video upscale not ported |
+| Upscale | Video 4K/1080p/720p, image 2K/4K | 1080p, 2K | — | — | 2K, 4K | Image 2K/4K export; video upscale not ported |
 | OpenAI-compatible API | Images (`POST /v1/images/generations` on `gflow serve`); video planned ([#1365](https://github.com/ffroliva/gflow-cli/issues/1365)) | — | — | Yes | — | — |
 | Pool credits across Google accounts | No (one profile per call; switch with `gflow auth use`) | — | — | Yes | — | — |
 | Spend lockout for agents (`--no-spend`) | Yes | — | — | — | — | — |
@@ -204,21 +246,13 @@ Compared from each project's own README on 2026-11-25. "—" means that README d
 | Narration audio | Yes (audio narrate: edge-tts or Gemini voices) | Yes | — | — | — | Yes |
 | Captions | Yes (`video captions`, `.srt` export) | Yes | — | — | — | — |
 | Join clips | Yes, server-side (`scene create`) or local with music and voiceover (`video assemble`) | Yes, with music and voiceover | — | — | Yes (scene) | Yes, with music and narration |
-| Bulk agent-mode image batch | Planned ([#1361](https://github.com/ffroliva/gflow-cli/issues/1361)) | Yes | — | — | — | — |
-| Web control panel | Planned ([#1364](https://github.com/ffroliva/gflow-cli/issues/1364)) | Yes | — | — | — | Yes |
 | Machine-readable self-description | `capabilities`, `--help --json`, `models`, `llms.txt`, agent skills | — | — | — | — | Agent skills |
-| Live-verified against real Flow every release | Yes (since v0.54.0) | — | — | — | — | — |
-
-**Which should I choose?**
-
-- Choose gflow-cli for a CLI and an MCP server in one PyPI package, with a spend lockout (`--no-spend`) and a `charged` field on every error.
-- Choose [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) for its local web panel.
-- Choose [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) for credit pooling across Google accounts.
-- Choose [crisng95/flowkit](https://github.com/crisng95/flowkit) for its Chrome extension and dashboards.
-
-The full list of planned items is in [#1367](https://github.com/ffroliva/gflow-cli/issues/1367). A correction to a cell is welcome as an issue or a pull request.
 
 ## Frequently asked questions
+
+### Why use this fork instead of upstream `gflow-cli`?
+
+Use this fork if you want to drive Google Flow through an already-running, already-logged-in **Ego browser (`ego lite`)** via isolated `ego-browser` TaskSpaces — without installing Google Chrome, downloading Playwright Chromium, or exporting cookies — or if you want the video upscale hydration/timeout/WAF fixes right away. If you only use system Chrome / Playwright, upstream `ffroliva/gflow-cli` works identically (and this fork contributes generic bugfixes back upstream).
 
 ### Is gflow-cli an official Google tool?
 
@@ -226,7 +260,7 @@ No. It is an independent, MIT-licensed project that drives your own signed-in Go
 
 ### Is this the gflow-cli package on npm or JSR?
 
-No. Other projects use the name, including Node.js packages on npm and JSR. This gflow-cli is the Python package on PyPI, maintained at [github.com/ffroliva/gflow-cli](https://github.com/ffroliva/gflow-cli) and listed in the MCP Registry as `io.github.ffroliva/gflow-cli`.
+No. Other projects use the name, including Node.js packages on npm and JSR. Upstream `gflow-cli` is the Python package on PyPI (`ffroliva/gflow-cli`); this repository (`tiqovo/gflow-cli`) is the Ego Browser Edition fork.
 
 ### Do I need a Gemini or Vertex AI API key?
 
@@ -242,28 +276,19 @@ Not when you register `gflow mcp run --no-spend`: the credit-spending tools are 
 
 ### Does it run headless or on a server?
 
-Sign-in needs a display once. Generation drives a real Chrome window, so on Linux servers it runs under Xvfb. A pure-HTTP transport for video is blocked by Google's reCAPTCHA (see [Architecture](#architecture--current-limitations)).
+Sign-in needs a display once (or an active `ego lite` session). Standard generation drives a real Chrome window (on Linux servers under Xvfb) or an active Ego TaskSpace. A pure-HTTP transport for video is blocked by Google's reCAPTCHA (see [Architecture](#architecture--current-limitations)).
 
 ### Does it work with flow.google.com as well as labs.google?
 
-Yes. It drives both Flow frontends and chooses the driver from the host that Flow serves for your account. On flow.google.com it supports text-to-video, image-to-video and reference-to-video from local files. It also supports Nano Banana image generation, a single-segment extend, image and video upscale, and characters by `@Name`. Features that are not ported yet still use the labs driver ([Architecture](#architecture--current-limitations)).
+Yes. It drives both Flow frontends and chooses the driver from the host that Flow serves for your account. On `flow.google.com` it supports text-to-video, image-to-video and reference-to-video from local files, Nano Banana image generation, a single-segment extend, image and video upscale, and characters by `@Name`.
 
 ### Which Python version?
 
-Python 3.11 or newer. `uv tool install gflow-cli` handles it for you.
-
-### Is there a Google Flow API?
-
-Google does not publish a public Flow API. gflow-cli drives your own signed-in Flow session and exposes it as a command-line tool, MCP tools and an OpenAI-compatible image endpoint (`gflow serve`, `POST /v1/images/generations`).
-
-### Is there a Veo 3 CLI?
-
-Yes. `gflow video t2v`, `i2v` and `r2v` generate Veo 3.1 video from the terminal, and the same operations are MCP tools. Omni models use the same commands.
+Python 3.11 or newer. `uv tool install` handles it for you.
 
 ### Where is Google Flow available?
 
-Google lists the supported countries and territories in [Where you can use Google Flow](https://support.google.com/flow/answer/16353544). gflow-cli adds no regional access. If your network needs a proxy or a package mirror, see [Behind a proxy or a package mirror](https://github.com/ffroliva/gflow-cli/blob/develop/docs/USER_GUIDE.md#15-behind-a-proxy-or-a-package-mirror).
-
+Google lists the supported countries and territories in [Where you can use Google Flow](https://support.google.com/flow/answer/16353544). gflow-cli adds no regional access. If your network needs a proxy or a package mirror, see [Behind a proxy or a package mirror](docs/USER_GUIDE.md#15-behind-a-proxy-or-a-package-mirror).
 
 ## Examples
 
@@ -275,9 +300,7 @@ One command in, real Flow output back. Left: `gflow image t2i` generating a phot
 
 ![gflow image t2i runs a single 9:16 prompt, streams structlog output, and writes a PNG to disk](https://raw.githubusercontent.com/ffroliva/gflow-cli/main/docs/assets/example-run.gif)
 
-A single `gflow image t2i "..." --aspect 9:16 --model nano2` call against a logged-in Flow profile. The terminal streams the run's `structlog` JSON, then lists the written PNG. Chromium drives the Flow editor silently in the background.
-
-Reproduce the recording with [`scripts/record_demo.ps1`](scripts/record_demo.ps1) (Windows, OBS, ffmpeg, gifski). More formats, including the side-by-side split-screen: **[docs/DEMOS.md](docs/DEMOS.md)**.
+A single `gflow image t2i "..." --aspect 9:16 --model nano2` call against a logged-in Flow profile. Reproduce the recording with [`scripts/record_demo.ps1`](scripts/record_demo.ps1). More formats: **[docs/DEMOS.md](docs/DEMOS.md)**.
 
 ## Documentation
 
@@ -288,11 +311,11 @@ Reproduce the recording with [`scripts/record_demo.ps1`](scripts/record_demo.ps1
 | Topic | Read |
 |---|---|
 | 🎯 **Getting started** | [User Guide](docs/USER_GUIDE.md) · [Usage](docs/USAGE.md) · [Configuration](docs/CONFIGURATION.md) |
-| **Storage & catalog** | [External Storage](docs/EXTERNAL_STORAGE.md) · [Data Layer](docs/DATA_LAYER.md) |
+| 🧭 **Ego Browser setup** | [Ego Engine Config](docs/CONFIGURATION.md#gflow_cli_browser_engine) · [Ego Auth Strategy](docs/AUTHENTICATION.md) |
+| 💾 **Storage & catalog** | [External Storage](docs/EXTERNAL_STORAGE.md) · [Data Layer](docs/DATA_LAYER.md) |
 | 🎭 **Characters** | [Characters](docs/CHARACTER.md), reusable subjects (`gflow character`) |
-| 🤖 **Agentic & automation** | [Instructions](docs/INSTRUCTIONS.md) (`gflow instructions`, persistent brief cards) · [Movie](docs/MOVIE.md) (`gflow movie`, multi-scene manifests) · [Tools](docs/TOOLS.md) (`--tool`, prompt rewriting) · [MCP server](docs/MCP.md) (`gflow mcp run` / `gflow serve`) |
+| 🤖 **Agentic & automation** | [Instructions](docs/INSTRUCTIONS.md) · [Movie](docs/MOVIE.md) · [Tools](docs/TOOLS.md) · [MCP server](docs/MCP.md) |
 | 🔐 **Auth & sessions** | [Authentication](docs/AUTHENTICATION.md) · [Known issues](KNOWN_ISSUES.md) |
-| 📣 **Where to install from** | [Marketplaces](docs/MARKETPLACES.md) (every channel and what each actually delivers) · [Container](docs/CONTAINER.md) (why the image introspects but cannot generate) |
 | 🏗️ **Internals** | [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Usage data notice](docs/TELEMETRY.md) · [Debugging](docs/DEBUGGING.md) |
 | 📦 **Releases** | [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Release protocol](RELEASE.md) · [Project status](docs/PROJECT_STATUS.md) |
 | 🤝 **Contributing** | [Contributing](CONTRIBUTING.md) · [Development](docs/DEVELOPMENT.md) · [GitHub workflow](docs/GITHUB.md) |
@@ -306,125 +329,78 @@ gflow-cli ships four agent entry points. Pick the one your tool reads first.
 | [**AGENTS.md**](AGENTS.md) | Universal coding-agent spec | Cursor · Codex · Aider · Antigravity · Jules · Devin · Windsurf · Zed · Warp · opencode · Copilot |
 | [**CLAUDE.md**](CLAUDE.md) | Claude Code's auto-loaded memory | Claude Code |
 | [**llms.txt**](llms.txt) | LLM-readable summary (llmstxt.org format) | Paste into ChatGPT, Claude, or Gemini to onboard the model |
-| [`skills/gflow-cli/SKILL.md`](skills/gflow-cli/SKILL.md) | Claude Code Skill | Symlink into `~/.claude/skills/` |
+| [`skills/gflow-cli/SKILL.md`](skills/gflow-cli/SKILL.md) | Claude Code / Agent Skill | Symlink into `~/.claude/skills/` |
 
 An agent can also read the whole command tree from the CLI itself: `gflow --help --json`.
-
-To connect an MCP client, see [How do I connect Claude Code, Cursor or Codex to Google Flow?](#how-do-i-connect-claude-code-cursor-or-codex-to-google-flow)
-
-Onboard any agent in one line. Paste this into your agent of choice:
-
-> *"Read [AGENTS.md](https://github.com/ffroliva/gflow-cli/blob/main/AGENTS.md) and [docs/INDEX.md](https://github.com/ffroliva/gflow-cli/blob/main/docs/INDEX.md), then help me with my Flow batch."*
 
 ## Architecture & current limitations
 
 ```text
 gflow CLI  →  Provider (interchangeable)  →  Flow (ui_automation) / Mock (tests)
+                                              ├── GFLOW_CLI_BROWSER_ENGINE=ego
+                                              │     → _ego_engine.py ↔ _ego_bridge.mjs
+                                              │       ↔ ego-browser nodejs TaskSpace ↔ running ego lite
+                                              └── default (playwright / patchright)
+                                                    → headed Chrome / Chromium profile
                                               ↓
-                                      Playwright Chromium (headed — login AND generation, by default)
-                                              ↓
-                              aisandbox-pa.googleapis.com  (Google's private Flow API)
+                              flow.google.com (batchexecute) / aisandbox-pa.googleapis.com
 ```
 
-**Current transport:** `ui_automation` drives Flow through a persistent Playwright Chromium profile. It is the production transport and is verified end-to-end every release (see the per-release `LIVE_VERIFICATION_*` evidence files).
+**Browser engines:**
+- **`ego` (`BrowserEngine.EGO`, this fork):** drives your running `ego lite` default profile through isolated `ego-browser` TaskSpaces (`_ego_engine.py` + `_ego_bridge.mjs`), implementing Playwright-compatible `Page`, `Locator`, `Response`, and `route`/`fetch` interception over Node IPC.
+- **`playwright` / `patchright` (upstream default):** drives a persistent system Chrome or Chromium profile.
 
-**Two Flow frontends:** Google is moving accounts from `labs.google` to `flow.google.com` ([#639](https://github.com/ffroliva/gflow-cli/issues/639)). It is the same product with a different widget toolkit and wire protocol (`batchexecute` instead of `aisandbox-pa`). The migrated driver covers:
+**Two Flow frontends:** Google is moving accounts from `labs.google` to `flow.google.com` ([#639](https://github.com/ffroliva/gflow-cli/issues/639)), and both frontends are routed automatically based on the host your account is served.
 
-- text-to-video, image-to-video from a local start frame, and reference-to-video from local files;
-- text-to-image and image-to-image from local files;
-- a single-segment `video extend`.
-
-Image generation supports Nano Banana 2.1 (`nano2`, [#958](https://github.com/ffroliva/gflow-cli/issues/958)), 2 Lite and Pro. It supports the five aspect ratios measured on that host (16:9, 4:3, 1:1, 3:4, 9:16) and counts 1–4. An existing project is required at the transport boundary. Images can tag a character by `@Name`. Reference-to-video takes a named character with `--reference-entity` and `--reference-entity-name` ([#723](https://github.com/ffroliva/gflow-cli/issues/723)). An account that is served the **agent-only** composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) gets text-to-image and text-to-video only. An image `--ref <uuid>` is referenced in place when the catalog records it in the same `--project` ([#995](https://github.com/ffroliva/gflow-cli/issues/995)).
-
-These keep the labs driver until they are ported: other UUID media references, an entity id without a name, instructions, Imagen 4, and the rest of the matrix (`GFLOW_CLI_FLOW_HOST`, see [CONFIGURATION](docs/CONFIGURATION.md#gflow_cli_flow_host)).
-
-**What's blocked:** a pure HTTP transport for video generation. The video upload endpoint returns HTTP 401 under non-Chrome browsers. The transport also needs a reCAPTCHA token that the project cannot create in a headless browser. Three earlier HTTP strategies (`evaluate_fetch`, `bearer`, `sapisidhash`) live under `src/gflow_cli/api/transports/experimental/` for research, off the production path.
-
-**How you can help:** if you have driven `aisandbox-pa.googleapis.com` from outside a real Chrome session, or you understand Google's anti-bot stack here, please open an issue. A working REST transport would enable serverless deployments and true horizontal concurrency. Details: [docs/ARCHITECTURE.md § Headed-browser dependency](docs/ARCHITECTURE.md#headed-browser-dependency--current-limitation).
+**What's blocked:** a pure HTTP transport for video generation (video upload returns HTTP 401 outside a real browser session and requires a Flow-minted reCAPTCHA token). Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Project status
 
-**Beta.** These features run end-to-end on `ui_automation`:
+**Beta.** End-to-end capabilities on `ui_automation` (Chrome & Ego TaskSpaces):
 
-- images: t2i, i2i, upload, upscale and batch;
-- video: t2v, i2v, r2v, chain, extend and upscale;
-- `image generate` and `video generate`, which pick the mode from the inputs;
-- a six-model video picker (Veo 3.1 and Omni), plus `--duration` and `--count`.
+- images: `t2i`, `i2i`, upload, upscale and batch;
+- video: `t2v`, `i2v`, `r2v`, `chain`, `extend`, `edit` and `upscale`;
+- `gflow movie`, `gflow instructions`, `gflow character`, `gflow scene`, and `--tool` prompt rewriting;
+- MCP server (`gflow mcp run` / `gflow serve`) with CI-enforced CLI↔MCP parity.
 
-Beyond single generations:
+Full history lives in [CHANGELOG.md](CHANGELOG.md).
 
-- `gflow movie` renders multi-scene manifests;
-- `gflow instructions` manages persistent Agent-Mode brief cards (credits-free);
-- `gflow character` handles reusable subjects;
-- `gflow scene` does credit-free server-side stitching;
-- `--tool` applies prompt-rewriting tools.
+## Upstream & Support
 
-An MCP server (`gflow mcp run` for stdio, `gflow serve` for Streamable HTTP) exposes the core surface to AI agents. A CI-enforced CLI↔MCP parity contract keeps the two surfaces in step.
+This repository (`tiqovo/gflow-cli`) is a community fork of [**`ffroliva/gflow-cli`**](https://github.com/ffroliva/gflow-cli).
 
-Full milestone history lives in [CHANGELOG.md](CHANGELOG.md). Where the project is heading: [ROADMAP.md](ROADMAP.md).
+- **Fork bugs & Ego issues**: open an issue on [tiqovo/gflow-cli/issues](https://github.com/tiqovo/gflow-cli/issues).
+- **Upstream support**: `gflow-cli` itself is created and maintained by Flavio Oliva (`ffroliva`), who verifies upstream releases against real Google Flow using real AI credits. You can sponsor upstream development below:
 
-## Support gflow-cli
-
-gflow-cli is maintained by one person. Every release is verified against real Google Flow, which spends real AI credits. Sponsorship pays for that verification.
-
-[![Sponsor $5 one-time](https://img.shields.io/badge/☕_sponsor-$5_one--time-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/ffroliva/sponsorships?frequency=one-time&amount=5)
-[![Sponsor $5 a month](https://img.shields.io/badge/💖_sponsor-$5_a_month-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/ffroliva/sponsorships?frequency=monthly&amount=5)
-
-Relying on gflow-cli at work? The monthly company tiers put your logo here, and Silver and above also get priority issues. All tiers and what each one gets: [docs/SPONSORS.md](docs/SPONSORS.md).
-
-Patched gflow-cli in your fork? Please [open an issue](https://github.com/ffroliva/gflow-cli/issues) or a pull request — a fix that lands upstream helps everyone.
-
-### Hall of fame
+[![Sponsor $5 one-time](https://img.shields.io/badge/☕_sponsor_upstream-$5_one--time-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/ffroliva/sponsorships?frequency=one-time&amount=5)
+[![Sponsor $5 a month](https://img.shields.io/badge/💖_sponsor_upstream-$5_a_month-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/ffroliva/sponsorships?frequency=monthly&amount=5)
 
 <!-- sponsors:start -->
-No sponsors yet. <a href="https://github.com/sponsors/ffroliva/sponsorships?frequency=one-time&amp;amount=5">Be the first</a> — every public sponsor is listed here.
+No sponsors yet. <a href="https://github.com/sponsors/ffroliva/sponsorships?frequency=one-time&amp;amount=5">Sponsor upstream ffroliva/gflow-cli</a>.
 <!-- sponsors:end -->
 
 ## License & legal
 
-[MIT License](LICENSE) © 2026 Flavio Oliva (`ffroliva`). The MIT license covers `gflow-cli`'s code only. It grants no rights to Flow, Veo model output, or any Google service. Google's own terms (Labs Additional Terms and any plan-specific subscription terms) govern your generations. See the [DISCLAIMER](DISCLAIMER.md).
+[MIT License](LICENSE) © 2026 Flavio Oliva (`ffroliva`) and fork contributors. The MIT license covers `gflow-cli`'s code only. It grants no rights to Flow, Veo model output, or any Google service. Google's own terms govern your generations. See [DISCLAIMER](DISCLAIMER.md).
 
 ## Acknowledgements
 
+- [`ffroliva/gflow-cli`](https://github.com/ffroliva/gflow-cli), the upstream project this fork builds upon.
 - [`edge-tts`](https://github.com/rany2/edge-tts), design inspiration for community SDKs over private cloud APIs.
-- [`googleapis/python-genai`](https://github.com/googleapis/python-genai), the official Veo SDK that a future provider release may alias.
+- [`googleapis/python-genai`](https://github.com/googleapis/python-genai), the official Veo SDK.
 - [Keysight, *Google Labs – Flow AI with Veo3: A Network Traffic Analysis*](https://www.keysight.com/blogs/en/tech/nwvs/2025/08/04/google-flow-ai-har-analysis), an independent capture that helped validate the route patterns.
 
 ---
 
 ## Stats
 
-[![GitHub stars](https://img.shields.io/github/stars/ffroliva/gflow-cli?style=social&cacheSeconds=3600)](https://github.com/ffroliva/gflow-cli/stargazers)
-[![GitHub forks](https://img.shields.io/github/forks/ffroliva/gflow-cli?style=social&cacheSeconds=3600)](https://github.com/ffroliva/gflow-cli/network/members)
-[![GitHub watchers](https://img.shields.io/github/watchers/ffroliva/gflow-cli?style=social&cacheSeconds=3600)](https://github.com/ffroliva/gflow-cli/watchers)
-[![GitHub issues](https://img.shields.io/github/issues/ffroliva/gflow-cli?cacheSeconds=3600)](https://github.com/ffroliva/gflow-cli/issues)
-[![GitHub pull requests](https://img.shields.io/github/issues-pr/ffroliva/gflow-cli?cacheSeconds=3600)](https://github.com/ffroliva/gflow-cli/pulls)
-[![GitHub last commit](https://img.shields.io/github/last-commit/ffroliva/gflow-cli?cacheSeconds=3600)](https://github.com/ffroliva/gflow-cli/commits/main)
-[![GitHub repo size](https://img.shields.io/github/repo-size/ffroliva/gflow-cli?cacheSeconds=3600)](https://github.com/ffroliva/gflow-cli)
-[![PyPI downloads](https://static.pepy.tech/badge/gflow-cli/month)](https://pepy.tech/project/gflow-cli)
-
-### Project quality
-
-[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=ffroliva_gflow-cli&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=ffroliva_gflow-cli)
-[![Release](https://github.com/ffroliva/gflow-cli/actions/workflows/release.yml/badge.svg)](https://github.com/ffroliva/gflow-cli/actions/workflows/release.yml)
+[![GitHub stars](https://img.shields.io/github/stars/tiqovo/gflow-cli?style=social&cacheSeconds=3600)](https://github.com/tiqovo/gflow-cli/stargazers)
+[![GitHub forks](https://img.shields.io/github/forks/tiqovo/gflow-cli?style=social&cacheSeconds=3600)](https://github.com/tiqovo/gflow-cli/network/members)
+[![GitHub issues](https://img.shields.io/github/issues/tiqovo/gflow-cli?cacheSeconds=3600)](https://github.com/tiqovo/gflow-cli/issues)
+[![GitHub releases](https://img.shields.io/github/v/release/tiqovo/gflow-cli?include_prereleases&cacheSeconds=3600)](https://github.com/tiqovo/gflow-cli/releases)
+[![GitHub last commit](https://img.shields.io/github/last-commit/tiqovo/gflow-cli/develop?cacheSeconds=3600)](https://github.com/tiqovo/gflow-cli/commits/develop)
 [![Type checked: pyright](https://img.shields.io/badge/type%20checked-pyright-blue.svg)](https://github.com/microsoft/pyright)
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
-[![Tests: TDD](https://img.shields.io/badge/tests-TDD-brightgreen.svg)](CONTRIBUTING.md)
 [![Platforms: macOS · Windows · Linux](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-lightgrey.svg)](docs/CONFIGURATION.md)
-[![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-1f6feb.svg)](https://deepwiki.com/ffroliva/gflow-cli)
 
-### Star history
-
-<!-- DO NOT strip `sealed_token` from the URLs below. GitHub restricted the public
-     /stargazers endpoint (2026-06-30), so star-history can only build this chart from a
-     token-authenticated request. Its per-repo cache expires in <3 days, so a tokenless
-     URL renders a "GitHub restricted access to star data" placard — served as HTTP 200,
-     which is why nothing catches it. `.github/workflows/star-history-watch.yml` probes
-     for exactly that. The token is sealed with star-history's key and grants metadata
-     read on a public repo; it is safe in a public README, and they recommend it. -->
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=ffroliva/gflow-cli&type=date&theme=dark&legend=top-left&sealed_token=7kTiE_HExjjY2aT7O-_hMxY_Mf6n-ET17mi_RXcRjCSS5rHSBDMd7xFYCzT_yaXhAXrgF8AGTQc6mny_qfuJc7473KGqb-5U41Dpu-tpZIS1IYl-xVQR9ziGJtL0KWQVyWZU1IoUmLWwo43PhgVTo4MJfmWOvluFJq2zlGxE_iLl9wMRgpwQaiC4ufOK" />
-  <img alt="Star history chart for ffroliva/gflow-cli" src="https://api.star-history.com/chart?repos=ffroliva/gflow-cli&type=date&legend=top-left&sealed_token=7kTiE_HExjjY2aT7O-_hMxY_Mf6n-ET17mi_RXcRjCSS5rHSBDMd7xFYCzT_yaXhAXrgF8AGTQc6mny_qfuJc7473KGqb-5U41Dpu-tpZIS1IYl-xVQR9ziGJtL0KWQVyWZU1IoUmLWwo43PhgVTo4MJfmWOvluFJq2zlGxE_iLl9wMRgpwQaiC4ufOK" />
-</picture>
-
-If `gflow-cli` saves you time, please ⭐ the repo. It is the cheapest way to support the project.
+If this Ego Browser Edition fork saves you time, please ⭐ [tiqovo/gflow-cli](https://github.com/tiqovo/gflow-cli) and upstream [ffroliva/gflow-cli](https://github.com/ffroliva/gflow-cli).
