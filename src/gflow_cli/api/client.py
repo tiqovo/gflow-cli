@@ -81,8 +81,8 @@ from gflow_cli.api.transports.base import (
 )
 from gflow_cli.browser_manager import (
     browser_proxy_kwargs,
-    channel_for_profile,
     disable_features_args,
+    launch_browser_kwargs_for_profile,
     profile_in_use_error,
     window_position_args,
 )
@@ -193,7 +193,7 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
             "viewport": {"width": 1280, "height": 720},
             "locale": "en-US",
             "extra_http_headers": {"Accept-Language": "en-US,en;q=0.9"},
-            "channel": channel_for_profile(self.profile_dir),
+            **launch_browser_kwargs_for_profile(self.profile_dir),
             "ignore_default_args": [
                 "--enable-automation",
                 "--no-sandbox",
@@ -255,13 +255,16 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         """
         from gflow_cli.browser_manager import (
             chrome_strategy_requested,
+            ego_strategy_requested,
             ensure_profile_engine_compatible,
             resolved_chrome_binary,
         )
         from gflow_cli.paths import get_cookies_path
 
         channel = kwargs.get("channel")
+        executable_path = kwargs.get("executable_path")
         wants_chrome = chrome_strategy_requested(self.profile_dir)
+        wants_ego = ego_strategy_requested(self.profile_dir)
         executable = resolved_chrome_binary()
         # Resolve the cookie file the way auth/verification does (Chrome 130+
         # Default/Network/Cookies, then legacy Default/Cookies, then bundled
@@ -279,7 +282,9 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
             "client.persistent_context_launch",
             channel=channel,
             chrome_strategy_requested=wants_chrome,
+            ego_strategy_requested=wants_ego,
             chrome_executable=executable,
+            browser_executable=executable_path or executable,
             user_data_dir=str(self.profile_dir),
             cookies_db_present=cookies_db is not None,
             cookies_db_path=str(cookies_db) if cookies_db else None,
@@ -309,9 +314,25 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
             if sys.platform == "darwin":
                 raise ConfigurationError(msg)
             logger.warning("client.chrome_strategy_downgraded", detail=msg)
+        if wants_ego and executable_path is None:
+            msg = (
+                "Profile requests the 'ego' browser strategy "
+                "(.gflow_browser_strategy=ego) but the Ego browser binary was not found, "
+                "so generation would fall back to Playwright's bundled Chromium. "
+                "Install ego lite or set GFLOW_CLI_EGO_BINARY, then retry; or re-run "
+                "`gflow auth login` to re-capture the session."
+            )
+            if sys.platform == "darwin":
+                raise ConfigurationError(msg)
+            logger.warning("client.ego_strategy_downgraded", detail=msg)
         # #477: refuse a bundled-Chromium open of a profile last written by a
         # newer Chromium — downgrade cleanup can shred the session store.
-        ensure_profile_engine_compatible(self.profile_dir, channel)
+        if executable_path is not None:
+            ensure_profile_engine_compatible(
+                self.profile_dir, channel, executable_path=executable_path
+            )
+        else:
+            ensure_profile_engine_compatible(self.profile_dir, channel)
 
     async def _preread_flow_session_cookies(self) -> None:
         """#222: read the profile's Flow cookies BEFORE the headed generation

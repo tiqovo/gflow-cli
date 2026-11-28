@@ -453,8 +453,14 @@ def _check_deprecated_vars(settings: Settings) -> list[Finding]:
     return findings
 
 
-def _check_browsers_missing() -> list[Finding]:
+def _check_browsers_missing(settings: Settings | None = None) -> list[Finding]:
     if browser_manager.installed_chromium_version() is not None:
+        return []
+    if (
+        settings is not None
+        and settings.auth_browser == "ego"
+        and browser_manager.is_ego_available()
+    ):
         return []
     return [
         _finding(
@@ -675,7 +681,7 @@ def run_all(db_path: Path, settings: Settings) -> DoctorReport:
             ("operations.stuck_started", lambda: _check_stuck_started(_require(conn))),
             ("queue.stuck_processing", lambda: _check_stuck_processing(_require(conn))),
             ("env.deprecated_vars", lambda: _check_deprecated_vars(settings)),
-            ("env.browsers_missing", _check_browsers_missing),
+            ("env.browsers_missing", lambda: _check_browsers_missing(settings)),
             ("env.browser_proxy", lambda: _check_browser_proxy(settings)),
             ("auth.files_present", _check_auth_files_present),
             (_WIRE_READ, lambda: _check_wire_read(settings)),

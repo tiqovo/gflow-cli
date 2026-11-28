@@ -15,6 +15,8 @@ from gflow_cli.browser_manager import (
     browser_proxy_kwargs,
     channel_for_profile,
     disable_features_args,
+    ego_strategy_requested,
+    executable_for_profile,
     profile_in_use_error,
 )
 from gflow_cli.config import BrowserEngine, get_settings
@@ -159,12 +161,14 @@ def _get_chrome_cookies3(profile_dir: Path) -> ChromeCookieSnapshot:
 
 
 async def _get_chrome_cookies_playwright(profile_dir: Path) -> ChromeCookieSnapshot:
-    """Slow path: extract cookies through a marker-gated Chrome Playwright context."""
+    """Slow path: extract cookies through a marker-gated Chrome/Ego Playwright context."""
     channel = channel_for_profile(profile_dir)
-    if channel != "chrome":
+    executable_path = executable_for_profile(profile_dir)
+    if channel != "chrome" and executable_path is None:
         msg = (
-            "Chrome-strategy marker missing for Playwright fallback. "
-            "Re-run `gflow auth login --browser chrome` to rewrite the profile marker."
+            "Browser-strategy marker missing for Playwright fallback. "
+            "Re-run `gflow auth login --browser chrome` or `--browser ego` "
+            "to rewrite the profile marker."
         )
         raise SecurityError(
             msg,
@@ -179,9 +183,13 @@ async def _get_chrome_cookies_playwright(profile_dir: Path) -> ChromeCookieSnaps
     # headless Chrome launches.
     async with ProfileLease(profile_dir), async_playwright() as pw:
         try:
+            extra_target = (
+                {"executable_path": executable_path} if executable_path is not None else {}
+            )
             ctx = await pw.chromium.launch_persistent_context(
                 user_data_dir=str(profile_dir),
                 channel=channel,
+                **extra_target,
                 headless=True,
                 args=["--password-store=basic", *disable_features_args(BrowserEngine.PLAYWRIGHT)],
                 **browser_proxy_kwargs(get_settings().browser_proxy),
@@ -272,6 +280,8 @@ async def get_chrome_cookie_snapshot(profile_dir: Path) -> ChromeCookieSnapshot:
         # Off the event loop: a store Chrome holds locked waits out the busy timeout.
         if await asyncio.to_thread(_macos_store_is_missing, profile_dir):
             return ChromeCookieSnapshot(httpx_cookies={}, google_session=False)
+        return await _get_chrome_cookies_playwright(profile_dir=profile_dir)
+    if ego_strategy_requested(profile_dir):
         return await _get_chrome_cookies_playwright(profile_dir=profile_dir)
     try:
         return _get_chrome_cookies3(profile_dir=profile_dir)

@@ -100,9 +100,10 @@ def login_launch_kwargs(
     headless: bool,
     *,
     channel: str | None = None,
+    executable_path: str | None = None,
     proxy: str | None = None,
 ) -> dict[str, Any]:
-    """Launch kwargs for a browser a HUMAN signs into — shared by both strategies.
+    """Launch kwargs for a browser a HUMAN signs into — shared by login strategies.
 
     Defined once because the stealth set is measured, not chosen: 2026-09-08
     (docs/superpowers/spikes/2026-09-08-g12-blocks-webdriver-not-playwright.md)
@@ -111,14 +112,12 @@ def login_launch_kwargs(
     real Chrome and bundled Chromium WITH them signed in normally. Whether
     either flag alone suffices is untested — keep both, on both strategies.
 
-    ``channel="chrome"`` selects the system Chrome binary. It is not what gets
-    past the sign-in gate (the bundled arm passed too) — it is what makes the
-    resulting profile a chrome-strategy profile, without which
-    ``channel_for_profile()`` returns None and generation silently downgrades.
+    ``channel="chrome"`` selects the system Chrome binary; ``executable_path``
+    selects an external Chromium binary such as Ego browser (``ego lite``).
     """
-    return {
+    kwargs: dict[str, Any] = {
         "user_data_dir": str(profile_dir),
-        "channel": channel,
+        "channel": None if executable_path is not None else channel,
         "headless": headless,
         # A human signs into this window, so let it be a REAL window: an
         # explicit viewport makes Playwright emulate that size independently of
@@ -143,6 +142,9 @@ def login_launch_kwargs(
         ],
         **browser_proxy_kwargs(proxy),
     }
+    if executable_path is not None:
+        kwargs["executable_path"] = executable_path
+    return kwargs
 
 
 async def poll_session_until_authenticated(

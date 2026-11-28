@@ -85,12 +85,15 @@ def _build_chrome_args(
     return args
 
 
-def _print_login_instructions() -> None:
+def _print_login_instructions(
+    browser_label: str = "Google Chrome",
+    close_label: str = "Chrome",
+) -> None:
     """Print the browser sign-in steps to the console."""
     _console.print("\n" + "=" * 60)
     _console.print("[bold cyan]BROWSER SIGN-IN[/bold cyan]")
     _console.print("=" * 60)
-    _console.print("1. A Google Chrome window opens at the Flow sign-in page.")
+    _console.print(f"1. A {browser_label} window opens at the Flow sign-in page.")
     _console.print("2. Sign in with your Google account.")
     _console.print(
         "3. [bold yellow]Keep going until the Flow editor itself loads[/bold yellow] "
@@ -104,24 +107,27 @@ def _print_login_instructions() -> None:
         "Google's \"Confirm it's you\" check.",
     )
     _console.print(
-        "4. That's it — gflow detects the sign-in and [bold]closes Chrome for you[/bold], "
+        f"4. That's it — gflow detects the sign-in and [bold]closes {close_label} for you[/bold], "
         "then verifies the session.",
     )
     _console.print(
         "   Closing the window yourself still works; gflow verifies what's on disk either way.",
     )
     _console.print("-" * 60)
-    _console.print("Launching Chrome...")
+    _console.print(f"Launching {close_label}...")
 
 
-def _login_timeout_error(timeout_seconds: int) -> AuthLoginTimeoutError:
+def _login_timeout_error(
+    timeout_seconds: int,
+    browser_label: str = "Chrome",
+) -> AuthLoginTimeoutError:
     """The timeout every login path raises when the window stays unauthenticated.
 
     Worded as a detection failure, not a user failure: the most likely cause is
     a Chrome that advertises automation (see ``_warn_if_webdriver_exposed``),
     and telling that user to "sign in faster" is the wrong advice.
     """
-    msg = f"Flow sign-in not detected within {timeout_seconds}s; Chrome was stopped."
+    msg = f"Flow sign-in not detected within {timeout_seconds}s; {browser_label} was stopped."
     return AuthLoginTimeoutError(
         msg,
         remediation_hint=(
@@ -174,7 +180,11 @@ async def _terminate_and_reap(proc: asyncio.subprocess.Process) -> None:
             await proc.wait()
 
 
-async def _await_chrome_close(proc: asyncio.subprocess.Process, timeout_seconds: int) -> None:
+async def _await_chrome_close(
+    proc: asyncio.subprocess.Process,
+    timeout_seconds: int,
+    browser_label: str = "Chrome",
+) -> None:
     """Wait for Chrome to exit; terminate/kill it on timeout OR cancellation.
 
     On cancellation (Ctrl-C / task cancel while waiting for the user to close
@@ -191,7 +201,7 @@ async def _await_chrome_close(proc: asyncio.subprocess.Process, timeout_seconds:
         raise
     except TimeoutError:
         await _terminate_and_reap(proc)
-        raise _login_timeout_error(timeout_seconds) from None
+        raise _login_timeout_error(timeout_seconds, browser_label) from None
 
 
 def find_chrome_executable() -> str | None:
@@ -244,10 +254,27 @@ class RealChromeStrategy(AuthStrategy):
     """
 
     name = "chrome"
+    _display_name = "Google Chrome"
+    _short_name = "Chrome"
 
     def __init__(self, *, timeout_seconds: int = 600) -> None:
         # Maximum seconds to wait for the Flow sign-in to be detected.
         self._timeout_seconds = timeout_seconds
+
+    def _is_owned_launch_available(self) -> bool:
+        return is_playwright_chrome_channel_available()
+
+    def _owned_launch_target(self) -> dict[str, str | None]:
+        return {"channel": "chrome"}
+
+    def _find_subprocess_executable(self) -> str | None:
+        return find_chrome_executable()
+
+    def _missing_subprocess_executable_message(self) -> str:
+        return (
+            "Google Chrome not found on system. "
+            "Please install Chrome or use '--browser internal'."
+        )
 
     async def login(self, profile_dir: Path, headless: bool) -> None:
         """Sign in to Flow in real Chrome, then verify what landed on disk."""
@@ -257,7 +284,7 @@ class RealChromeStrategy(AuthStrategy):
 
         logger.info("auth_login_started", profile_dir=str(profile_dir), strategy=self.name)
         if not headless:
-            _print_login_instructions()
+            _print_login_instructions(self._display_name, self._short_name)
 
         # `headless` never reaches the owned-browser path. The 2026-09-08 spike measured
         # three arms and every one was headed, so a headless Playwright sign-in is
@@ -266,7 +293,7 @@ class RealChromeStrategy(AuthStrategy):
         # `--headless=new` branch that predates this change, so routing there is both the
         # measured option and the smaller one. Not reachable from the CLI today
         # (`auth login` exposes no --headless); this guards library callers.
-        if headless or not is_playwright_chrome_channel_available():
+        if headless or not self._is_owned_launch_available():
             fallback_reason = "headless" if headless else "channel_unavailable"
         else:
             try:
@@ -325,7 +352,7 @@ class RealChromeStrategy(AuthStrategy):
                     **login_launch_kwargs(
                         profile_dir,
                         headless,
-                        channel="chrome",
+                        **self._owned_launch_target(),
                         proxy=get_settings().browser_proxy,
                     ),
                 )
@@ -400,7 +427,7 @@ class RealChromeStrategy(AuthStrategy):
             # below would send the user back to a login that cannot see it.
             raise
         except AuthLoginTimeoutError:
-            raise _login_timeout_error(self._timeout_seconds) from None
+            raise _login_timeout_error(self._timeout_seconds, self._short_name) from None
         if session is None:
             return
         logger.info(
@@ -409,19 +436,16 @@ class RealChromeStrategy(AuthStrategy):
             outcome=session.outcome.value,
             elapsed_s=round(asyncio.get_running_loop().time() - started, 1),
         )
-        _console.print("\n[bold green]Signed in.[/bold green] Closing Chrome...")
+        _console.print(f"\n[bold green]Signed in.[/bold green] Closing {self._short_name}...")
         # Let Chrome flush the cookie store to disk before the close — the
         # durability check that follows reads that store, not this context.
         await asyncio.sleep(1)
 
     async def _login_subprocess(self, profile_dir: Path, headless: bool) -> None:
         """Spawn Chrome as a plain child process and wait for the user to close it."""
-        chrome_exe = find_chrome_executable()
+        chrome_exe = self._find_subprocess_executable()
         if not chrome_exe:
-            msg = (
-                "Google Chrome not found on system. "
-                "Please install Chrome or use '--browser internal'."
-            )
+            msg = self._missing_subprocess_executable_message()
             raise RuntimeError(
                 msg,
             )
@@ -447,7 +471,7 @@ class RealChromeStrategy(AuthStrategy):
             )
             # Chrome holds an exclusive lock on its SQLite cookie store while
             # running, so we must wait for it to close before probing the session.
-            await _await_chrome_close(proc, self._timeout_seconds)
+            await _await_chrome_close(proc, self._timeout_seconds, self._short_name)
         _console.print("\n[bold green]Browser closed.[/bold green] Verifying Flow session...")
 
     async def _verify_and_record(self, profile_dir: Path) -> None:
@@ -463,7 +487,7 @@ class RealChromeStrategy(AuthStrategy):
         # profile (see [[real-browser-auth-mandatory]]).
         marker = profile_dir / ".gflow_browser_strategy"
         marker_preexisted = marker.exists()
-        marker.write_text("chrome", encoding="utf-8")
+        marker.write_text(self.name, encoding="utf-8")
         verified = False
         # #1400: the check could not run (the cookie read failed, or the profile is
         # held). That is no evidence of a missing session, and a rollback here sent

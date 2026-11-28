@@ -531,10 +531,43 @@ class Settings(BaseSettings):
         le=86400,
         description=(
             "Seconds to wait for the user to complete interactive sign-in. "
-            "Applies to both Real Chrome (Passive Capture) and Internal Chromium strategies. "
+            "Applies to Real Chrome, Ego browser, and Internal Chromium strategies. "
             "Override via GFLOW_CLI_AUTH_LOGIN_TIMEOUT."
         ),
     )
+    auth_browser: Literal["auto", "chrome", "ego", "internal"] = Field(
+        default="auto",
+        description=(
+            "Default browser strategy for `gflow auth login` when --browser is omitted: "
+            "'auto' (Chrome -> Ego -> Internal), 'chrome', 'ego', or 'internal'. "
+            "Override via GFLOW_CLI_AUTH_BROWSER."
+        ),
+    )
+    ego_binary: Path | None = Field(
+        default=None,
+        description=(
+            "Optional path to the Ego browser executable (e.g. ego lite). "
+            "Override via GFLOW_CLI_EGO_BINARY."
+        ),
+    )
+
+    @field_validator("auth_browser", mode="before")
+    @classmethod
+    def _validate_auth_browser(cls, v: object) -> object:
+        if isinstance(v, str):
+            v = v.strip().lower()
+        if v is None or v == "":
+            return "auto"
+        return v
+
+    @field_validator("ego_binary", mode="before")
+    @classmethod
+    def _validate_ego_binary(cls, v: object) -> object:
+        if isinstance(v, str):
+            v = v.strip()
+        if v is None or v == "":
+            return None
+        return v
     concurrency: int = Field(default=1, ge=1, le=16)
     update_check: bool = Field(
         default=True,

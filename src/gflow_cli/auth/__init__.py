@@ -19,6 +19,7 @@ from gflow_cli.errors import SecurityError
 from gflow_cli.paths import get_cookies_path
 from gflow_cli.winsec import ensure_profile_hardened, restrict_dir_to_current_user
 
+from .ego_browser import EgoBrowserStrategy
 from .factory import AuthStrategyFactory
 from .internal_chromium import InternalChromiumStrategy
 from .real_chrome import RealChromeStrategy
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "AuthStrategyFactory",
+    "EgoBrowserStrategy",
     "InternalChromiumStrategy",
     "RealChromeStrategy",
     "default_profile_root",

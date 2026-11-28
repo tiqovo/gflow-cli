@@ -216,9 +216,9 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
 
             from gflow_cli.browser_manager import (
                 browser_proxy_kwargs,
-                channel_for_profile,
                 disable_features_args,
                 ensure_profile_engine_compatible,
+                launch_browser_kwargs_for_profile,
                 window_position_args,
             )
             from gflow_cli.config import get_settings
@@ -229,16 +229,23 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
             # instead of blocking the event loop.
             self._lease = await ProfileLease(profile_dir).aacquire()
             locale_env = os.getenv("GFLOW_CLI_LOCALE", "en-US")
-            channel = channel_for_profile(profile_dir)
+            browser_target = launch_browser_kwargs_for_profile(profile_dir)
+            channel = browser_target.get("channel")
+            executable_path = browser_target.get("executable_path")
             # #477: refuse a bundled-Chromium open of a profile last written by
             # a newer Chromium — downgrade cleanup can shred the session store.
-            ensure_profile_engine_compatible(profile_dir, channel)
+            if executable_path is not None:
+                ensure_profile_engine_compatible(
+                    profile_dir, channel, executable_path=executable_path
+                )
+            else:
+                ensure_profile_engine_compatible(profile_dir, channel)
             ctx = await pw.chromium.launch_persistent_context(
                 str(profile_dir),
                 headless=False,
                 viewport=cast("ViewportSize", _VIEWPORT),
                 locale=locale_env,
-                channel=channel,
+                **browser_target,
                 args=[
                     "--disable-blink-features=AutomationControlled",
                     "--password-store=basic",

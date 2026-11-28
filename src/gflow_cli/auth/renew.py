@@ -154,29 +154,34 @@ async def renew_profile(profile_dir: Path, *, source: str = "renew") -> RenewRes
     from gflow_cli.api.transports._common import FLOW_URL, flow_host_kind, flow_landing_kind
     from gflow_cli.browser_manager import (
         browser_proxy_kwargs,
-        channel_for_profile,
         disable_features_args,
         ensure_profile_engine_compatible,
+        launch_browser_kwargs_for_profile,
     )
     from gflow_cli.config import BrowserEngine, get_settings
 
     # Through the strategies module so tests patch one seam for every auth launch.
     from .strategies import async_playwright
 
-    channel = channel_for_profile(profile_dir)
+    browser_target = launch_browser_kwargs_for_profile(profile_dir)
+    channel = browser_target.get("channel")
+    executable_path = browser_target.get("executable_path")
     landing: str | None = None
     labs_stale: bool | None = None
     # Lease first, then the #477 guard: a check made before the lease could
     # validate a 'Last Version' the previous holder rewrites as it releases.
     async with ProfileLease(profile_dir):
-        ensure_profile_engine_compatible(profile_dir, channel)
+        if executable_path is not None:
+            ensure_profile_engine_compatible(profile_dir, channel, executable_path=executable_path)
+        else:
+            ensure_profile_engine_compatible(profile_dir, channel)
         async with async_playwright() as pw:
             # Same flags as the generation context (api/client.py): the basic
             # password store is how every gflow launch seals and reads cookies,
             # and the automation flags would mark the visit as a bot.
             ctx = await pw.chromium.launch_persistent_context(
                 user_data_dir=str(profile_dir),
-                channel=channel,
+                **browser_target,
                 headless=True,
                 ignore_default_args=["--enable-automation", "--no-sandbox"],
                 args=[

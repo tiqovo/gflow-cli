@@ -220,6 +220,87 @@ def resolved_chrome_binary() -> str | None:
         return None
 
 
+# ---------------------------------------------------------------------------
+# Ego browser binary detection
+# ---------------------------------------------------------------------------
+
+
+def _find_ego_binary() -> str:
+    """Locate the Ego browser (ego lite) executable.
+
+    Resolution order:
+    1. ``GFLOW_CLI_EGO_BINARY`` / ``EGO_BINARY`` env vars (override)
+    2. ``Settings.ego_binary`` (if configured and present on disk)
+    3. ``shutil.which("ego-lite")`` on PATH
+    4. Platform-standard install paths
+
+    Raises ``ConfigurationError`` if nothing is found.
+    """
+    for env_key in ("GFLOW_CLI_EGO_BINARY", "EGO_BINARY"):
+        env_override = os.environ.get(env_key)
+        if env_override:
+            return env_override
+
+    try:
+        from gflow_cli.config import get_settings
+
+        configured = get_settings().ego_binary
+    except Exception:  # noqa: BLE001 — allow isolated discovery without full Settings
+        configured = None
+    if configured is not None and configured.exists():
+        return str(configured)
+
+    found = shutil.which("ego-lite")
+    if found:
+        return found
+
+    if sys.platform == "win32":
+        local_app_data = os.environ.get("LOCALAPPDATA", "")
+        platform_paths = [
+            Path(local_app_data or "") / "Programs" / "ego lite" / "ego lite.exe",
+            Path(local_app_data or "") / "Citro Labs" / "ego lite" / "Application" / "ego lite.exe",
+        ]
+    elif sys.platform == "darwin":
+        home = Path.home()
+        platform_paths = [
+            Path("/Applications/ego lite.app/Contents/MacOS/ego lite"),
+            home / "Applications" / "ego lite.app" / "Contents/MacOS/ego lite",
+            Path("/Applications/Ego.app/Contents/MacOS/Ego"),
+            home / "Applications" / "Ego.app" / "Contents/MacOS/Ego",
+        ]
+    else:
+        platform_paths = [
+            Path("/usr/bin/ego-lite"),
+            Path("/opt/ego-lite/ego-lite"),
+        ]
+
+    for p in platform_paths:
+        if p.exists():
+            return str(p)
+
+    msg = (
+        "Ego browser not found. Install ego lite or set GFLOW_CLI_EGO_BINARY / EGO_BINARY env var."
+    )
+    raise ConfigurationError(msg)
+
+
+def is_ego_available() -> bool:
+    """Return True if an Ego browser (ego lite) executable can be found."""
+    try:
+        _find_ego_binary()
+        return True
+    except ConfigurationError:
+        return False
+
+
+def resolved_ego_binary() -> str | None:
+    """Return the Ego browser binary path, or ``None`` if unavailable. Never raises."""
+    try:
+        return _find_ego_binary()
+    except Exception:  # noqa: BLE001 — exception-free by contract; any failure → None
+        return None
+
+
 def window_position_args(position: str) -> list[str]:
     """Chrome args placing the headed generation window (#923); '' keeps Chrome's own.
 
@@ -387,6 +468,18 @@ def channel_for_profile(profile_dir: Path) -> str | None:
     return None
 
 
+def browser_strategy_for_profile(profile_dir: Path) -> str | None:
+    """Return the persisted ``.gflow_browser_strategy`` marker value, or ``None``."""
+    marker = profile_dir / ".gflow_browser_strategy"
+    try:
+        if not marker.exists():
+            return None
+        value = marker.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return value or None
+
+
 def chrome_strategy_requested(profile_dir: Path) -> bool:
     """True if the profile's ``.gflow_browser_strategy`` marker requests system Chrome.
 
@@ -397,11 +490,39 @@ def chrome_strategy_requested(profile_dir: Path) -> bool:
     issue #222 (macOS: a chrome→bundled downgrade yields cookies the bundled
     Chromium can't decrypt → 401).
     """
-    marker = profile_dir / ".gflow_browser_strategy"
-    try:
-        return marker.exists() and marker.read_text(encoding="utf-8").strip() == "chrome"
-    except OSError:
-        return False
+    return browser_strategy_for_profile(profile_dir) == "chrome"
+
+
+def ego_strategy_requested(profile_dir: Path) -> bool:
+    """True if the profile's ``.gflow_browser_strategy`` marker requests Ego browser."""
+    return browser_strategy_for_profile(profile_dir) == "ego"
+
+
+def executable_for_profile(profile_dir: Path) -> str | None:
+    """Return the custom Playwright ``executable_path`` for ``profile_dir``, or ``None``."""
+    if not ego_strategy_requested(profile_dir):
+        return None
+    exe = resolved_ego_binary()
+    if exe is not None:
+        return exe
+    log.warning(
+        "browser_manager.ego_marker_but_unavailable",
+        profile_dir=str(profile_dir),
+        hint="Profile was captured with Ego browser but ego lite was not found. "
+        "Falling back to Playwright's bundled Chromium. "
+        "Install ego lite or set GFLOW_CLI_EGO_BINARY, or re-run `gflow auth login --browser ego`.",
+    )
+    return None
+
+
+def launch_browser_kwargs_for_profile(profile_dir: Path) -> dict[str, Any]:
+    """Return Playwright ``launch_persistent_context`` target kwargs for ``profile_dir``."""
+    if ego_strategy_requested(profile_dir):
+        exe = executable_for_profile(profile_dir)
+        if exe is not None:
+            return {"channel": None, "executable_path": exe}
+        return {"channel": None}
+    return {"channel": channel_for_profile(profile_dir)}
 
 
 # ---------------------------------------------------------------------------
@@ -452,7 +573,9 @@ def _major_version(version: str) -> int | None:
         return None
 
 
-def ensure_profile_engine_compatible(profile_dir: Path, channel: str | None) -> None:
+def ensure_profile_engine_compatible(
+    profile_dir: Path, channel: str | None, *, executable_path: str | None = None
+) -> None:
     """Refuse to open ``profile_dir`` with an older bundled Chromium **major
     version** than last wrote it (#477).
 
@@ -462,13 +585,13 @@ def ensure_profile_engine_compatible(profile_dir: Path, channel: str | None) -> 
     major-version (milestone) only: the destructive cleanup is keyed to
     milestone downgrades, and a same-milestone build rollback (e.g. pinning
     Playwright back one patch release) is safe and must not brick generation.
-    Skipped when ``channel`` resolves to ``"chrome"`` (real Google Chrome
-    manages its own profile lifecycle) and whenever either version is unknown
-    or unparseable (best-effort guard, never a new failure mode on odd hosts).
-    Login is deliberately unguarded: it re-mints the session and rewrites the
-    profile, making it the recovery path the remediation points at.
+    Skipped when ``channel`` or ``executable_path`` selects an external browser
+    (which manages its own profile lifecycle) and whenever either version is
+    unknown or unparseable (best-effort guard, never a new failure mode on odd
+    hosts). Login is deliberately unguarded: it re-mints the session and
+    rewrites the profile, making it the recovery path the remediation points at.
     """
-    if channel is not None:
+    if channel is not None or executable_path is not None:
         return
     profile_version = profile_last_version(profile_dir)
     engine_version = installed_chromium_version()
