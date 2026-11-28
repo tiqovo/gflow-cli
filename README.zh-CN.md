@@ -115,6 +115,22 @@ gflow character create --project <project-id> --name "Aria" --face-prompt "..." 
 
 > **为什么要用 `--browser chrome`？** 只有指定该参数，才会把账号配置（profile）标记为真实 Chrome 配置——后续生成任务正是以这种方式打开它的。在已安装 Chrome 的机器上，默认的 `auto` 也会自动选用它，详见 [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md)。
 
+### 使用 Ego 浏览器（本 Fork 新增）
+
+本 Fork 原生支持 **Ego 浏览器（`ego lite`）**，通过 `ego-browser` 的隔离 TaskSpace 直接复用正在运行且已登录 Google Flow 的 `ego lite` 默认配置，无需安装 Google Chrome、下载 Playwright Chromium 或导出 Cookie：
+
+```bash
+export GFLOW_CLI_BROWSER_ENGINE=ego
+export GFLOW_CLI_AUTH_BROWSER=ego
+export GFLOW_CLI_WIRE_READS=0          # 可选：所有读取均走运行中的 Ego 会话
+
+gflow auth login --browser ego         # 通过 TaskSpace 复用运行中 ego lite 的默认登录态
+gflow auth status
+gflow credits user
+```
+
+更多说明与回退路径见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md#gflow_cli_browser_engine) 与 [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md)。
+
 > **从本地源码目录安装？** `uv tool install <路径>` **会忽略 `uv.lock`**，而是根据 `pyproject.toml` 中的版本范围解析依赖，因此可能装上本项目从未测试过的 Playwright 版本。Playwright 自带浏览器驱动，未经测试的小版本可能让生成悄无声息地卡住。请显式指定锁定的版本：
 >
 > ```bash

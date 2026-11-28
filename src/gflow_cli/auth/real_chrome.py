@@ -272,8 +272,7 @@ class RealChromeStrategy(AuthStrategy):
 
     def _missing_subprocess_executable_message(self) -> str:
         return (
-            "Google Chrome not found on system. "
-            "Please install Chrome or use '--browser internal'."
+            "Google Chrome not found on system. Please install Chrome or use '--browser internal'."
         )
 
     async def login(self, profile_dir: Path, headless: bool) -> None:

@@ -131,6 +131,39 @@ except ImportError:  # pragma: no cover — Playwright is an install dependency
 log = structlog.get_logger(__name__)
 
 
+def _resolve_standalone_playwright_factory(engine: Any) -> Any:
+    """Resolve the async_playwright factory for standalone transport setup."""
+    from gflow_cli.api._engine import resolve_async_playwright
+    from gflow_cli.config import BrowserEngine
+
+    if engine != BrowserEngine.PLAYWRIGHT:
+        return resolve_async_playwright(engine)
+    if async_playwright is None:  # pragma: no cover — install-time guard
+        msg = (
+            "Playwright is required for UiAutomationTransport. "
+            "Install via `uv sync` (it is a runtime dependency)."
+        )
+        raise RuntimeError(msg)
+    return async_playwright
+
+
+def _guard_standalone_profile_engine(
+    engine: Any, profile_dir: Path, browser_target: dict[str, Any]
+) -> None:
+    """Check Chromium milestone downgrade guard except for the live Ego SDK engine."""
+    from gflow_cli.browser_manager import ensure_profile_engine_compatible
+    from gflow_cli.config import BrowserEngine
+
+    if engine == BrowserEngine.EGO:
+        return
+    channel = browser_target.get("channel")
+    executable_path = browser_target.get("executable_path")
+    if executable_path is not None:
+        ensure_profile_engine_compatible(profile_dir, channel, executable_path=executable_path)
+    else:
+        ensure_profile_engine_compatible(profile_dir, channel)
+
+
 class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
     """D.2.4 — Playwright UI mimicry strategy.
 
@@ -186,24 +219,11 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
             active_engine,
             close_context_bounded,
             log_engine_selected,
-            resolve_async_playwright,
         )
-        from gflow_cli.config import BrowserEngine
 
         engine = active_engine()
         log_engine_selected(engine)
-        if engine != BrowserEngine.PLAYWRIGHT:
-            pw_factory = resolve_async_playwright(engine)
-        elif async_playwright is None:  # pragma: no cover — install-time guard
-            msg = (
-                "Playwright is required for UiAutomationTransport. "
-                "Install via `uv sync` (it is a runtime dependency)."
-            )
-            raise RuntimeError(
-                msg,
-            )
-        else:
-            pw_factory = async_playwright
+        pw_factory = _resolve_standalone_playwright_factory(engine)
 
         pw_cm = pw_factory()
         # The two engines (playwright | patchright) expose a structurally identical
@@ -217,7 +237,6 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
             from gflow_cli.browser_manager import (
                 browser_proxy_kwargs,
                 disable_features_args,
-                ensure_profile_engine_compatible,
                 launch_browser_kwargs_for_profile,
                 window_position_args,
             )
@@ -230,17 +249,9 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
             self._lease = await ProfileLease(profile_dir).aacquire()
             locale_env = os.getenv("GFLOW_CLI_LOCALE", "en-US")
             browser_target = launch_browser_kwargs_for_profile(profile_dir)
-            channel = browser_target.get("channel")
-            executable_path = browser_target.get("executable_path")
             # #477: refuse a bundled-Chromium open of a profile last written by
             # a newer Chromium — downgrade cleanup can shred the session store.
-            if engine != BrowserEngine.EGO:
-                if executable_path is not None:
-                    ensure_profile_engine_compatible(
-                        profile_dir, channel, executable_path=executable_path
-                    )
-                else:
-                    ensure_profile_engine_compatible(profile_dir, channel)
+            _guard_standalone_profile_engine(engine, profile_dir, browser_target)
             ctx = await pw.chromium.launch_persistent_context(
                 str(profile_dir),
                 headless=False,

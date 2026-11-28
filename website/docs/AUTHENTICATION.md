@@ -195,15 +195,18 @@ A mismatch means the profile now holds the *other* account's session: re-run
 `gflow auth login --profile <name> --account <email>` while signed in as the
 required account.
 
-#### `--browser [auto|chrome|internal]`
+#### `--browser [auto|chrome|ego|internal]`
 
 | Value | Browser used | When to use |
 |---|---|---|
-| `auto` (default) | Real Chrome if installed; falls back to internal | First choice for most users |
+| `auto` (default) | Real Chrome if installed, then Ego browser, then internal | First choice for most users (`ego` wins when `GFLOW_CLI_BROWSER_ENGINE=ego`) |
 | `chrome` | System Google Chrome, driven by Playwright (auto-closes) | Required for a chrome-strategy profile |
-| `internal` | Playwright's bundled Chromium | Fallback when Chrome isn't installed |
+| `ego` | Running Ego browser (`ego lite`) via `ego-browser` TaskSpace SDK (`GFLOW_CLI_BROWSER_ENGINE=ego`), or `ego lite` executable fallback | Reusing an active signed-in `ego lite` session without Chrome |
+| `internal` | Playwright's bundled Chromium | Fallback when Chrome/Ego isn't installed |
 
-Override with the env var: `GFLOW_CLI_AUTH_BROWSER=chrome gflow auth login`
+Override with the env var: `GFLOW_CLI_AUTH_BROWSER=chrome gflow auth login` (or `GFLOW_CLI_AUTH_BROWSER=ego` with `GFLOW_CLI_BROWSER_ENGINE=ego`).
+
+When `GFLOW_CLI_BROWSER_ENGINE=ego` is set, `gflow auth login --browser ego` and `gflow auth status` use an isolated TaskSpace in the running `ego lite` browser (`ego-sdk` marker + `.gflow_ego_session`) and verify the live `flow.google.com` workspace directly without exporting cookies or starting a second desktop window.
 
 `internal` now launches with the same anti-automation flags as `chrome` (it previously did
 not, which was the configuration Google rejects). It stays a fallback rather than a

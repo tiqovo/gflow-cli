@@ -518,9 +518,7 @@ class TestCliConfigAndDoctorForEgo:
         finally:
             reset_settings()
 
-    def test_doctor_browsers_missing_passes_for_ego(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_doctor_browsers_missing_passes_for_ego(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(bm, "installed_chromium_version", lambda: None)
         monkeypatch.setattr(bm, "is_ego_available", lambda: True)
         assert _check_browsers_missing(Settings(auth_browser="ego")) == []

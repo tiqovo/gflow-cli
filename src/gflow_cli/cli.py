@@ -291,6 +291,30 @@ def _maybe_rename_first_profile(
     return profiles
 
 
+def _announce_auth_browser(selected_browser: str) -> None:
+    from gflow_cli.browser_manager import (
+        is_chrome_available,
+        is_ego_available,
+        is_ego_cli_available,
+    )
+    from gflow_cli.config import BrowserEngine
+
+    if selected_browser == "internal":
+        console.print("Launching internal Chromium...")
+    elif selected_browser == "chrome":
+        console.print("Launching real Chrome...")
+    elif selected_browser == "ego":
+        console.print("Launching Ego browser...")
+    elif get_settings().browser_engine == BrowserEngine.EGO and is_ego_cli_available():
+        console.print("Launching Ego browser...")
+    elif is_chrome_available():
+        console.print("Launching real Chrome...")
+    elif is_ego_available():
+        console.print("Launching Ego browser...")
+    else:
+        console.print("Launching internal Chromium...")
+
+
 @spends_credits(False)
 @auth.command("login")
 @click.option(
@@ -312,34 +336,12 @@ def _maybe_rename_first_profile(
 )
 def auth_login(profile: str | None, browser: str | None, account: str | None = None) -> None:
     """One-time interactive sign-in. Opens a browser window."""
-    from gflow_cli.browser_manager import (
-        is_chrome_available,
-        is_ego_available,
-        is_ego_cli_available,
-    )
-    from gflow_cli.config import BrowserEngine
     from gflow_cli.errors import GFlowError, exit_code_for
 
     name = profile or _resolve_or_prompt(default_for_first_run="default")
     # Resolve browser strategy: CLI > Env / Settings > auto
     selected_browser = browser or get_settings().auth_browser
-
-    # Announce the launch strategy (peek at browser availability for auto mode)
-    if selected_browser == "internal":
-        console.print("Launching internal Chromium...")
-    elif selected_browser == "chrome":
-        console.print("Launching real Chrome...")
-    elif selected_browser == "ego":
-        console.print("Launching Ego browser...")
-    else:  # auto
-        if get_settings().browser_engine == BrowserEngine.EGO and is_ego_cli_available():
-            console.print("Launching Ego browser...")
-        elif is_chrome_available():
-            console.print("Launching real Chrome...")
-        elif is_ego_available():
-            console.print("Launching Ego browser...")
-        else:
-            console.print("Launching internal Chromium...")
+    _announce_auth_browser(selected_browser)
 
     try:
         pdir = asyncio.run(auth_mod.login(name, browser=selected_browser))

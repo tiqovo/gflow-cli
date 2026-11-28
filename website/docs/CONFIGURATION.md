@@ -525,13 +525,28 @@ per-command `--proxy` flags (the setting covers one-off runs:
 ### `GFLOW_CLI_BROWSER_ENGINE`
 
 **What:** Selects the browser-automation engine backing the Playwright API.
-**Values:** `playwright` | `patchright`
+**Values:** `playwright` | `patchright` | `ego`
 **Default:** `playwright`
 **What `patchright` is:** an opt-in, drop-in patched Playwright (Chromium) that runs page evaluations in an isolated execution context to avoid the `Runtime.enable` CDP leak, for stronger reCAPTCHA-Enterprise evasion on the **headed** path. It is **not** a headless unlock — Google still detects headless Chromium regardless of engine.
-**Install:** `pip install 'gflow-cli[patchright]'` (or `pip install patchright==1.64.4`). Selecting `patchright` without it installed fails fast with exit code 24 and a pip remediation hint. When using system Chrome (the gflow default, `channel=chrome`) you do **not** need `patchright install chromium`.
+**What `ego` is:** drives your running **Ego browser (`ego lite`)** via the `ego-browser` CLI (`ego-browser nodejs`) using isolated TaskSpaces on your existing default profile — no separate Chromium launch, no cookie export, and no re-login needed. Requires `ego-browser` on `PATH` (or `GFLOW_CLI_EGO_CLI`) and `ego lite` running; missing `ego-browser` fails fast with exit code `24` (`BrowserEngineUnavailableError`).
+**Install (`patchright`):** `pip install 'gflow-cli[patchright]'` (or `pip install patchright==1.64.4`). Selecting `patchright` without it installed fails fast with exit code 24 and a pip remediation hint. When using system Chrome (the gflow default, `channel=chrome`) you do **not** need `patchright install chromium`.
 **Version:** use patchright `1.64.4` (the extra's pin). patchright `1.61.2` resolves `locator.last` to nothing, which makes every flow.google.com generation fail with exit 23 "0 option groups rendered" (#1319). Use gflow 0.101.2 or later with it: on 0.101.1, patchright 1.64.4 waits out the 30 s close timeout on every run and then force-closes the profile (#1324). From the release after 0.101.2, `gflow update` keeps installed extras and moves their pins (#1322). The update runs the installed version's code, so leaving 0.101.2 or earlier still needs one manual re-install: `pip install -U 'gflow-cli[patchright]'`, then check `pip show patchright`.
 **Reverting:** unset the variable (or set `playwright`) — the default path is byte-identical to a build without this feature, with no profile migration.
 **Security note:** the `patchright` extra ships a *patched Chromium driver* that handles your live Google session cookies; it is exact-pinned and treated as a security-review-required dependency. See [SECURITY.md § Dependencies](SECURITY.md).
+
+### `GFLOW_CLI_AUTH_BROWSER`
+
+**What:** Default browser strategy used by `gflow auth login` when `--browser` is omitted.
+**Values:** `auto` | `chrome` | `ego` | `internal`
+**Default:** `auto` (Chrome → Ego → Internal; prefers `ego` first when `GFLOW_CLI_BROWSER_ENGINE=ego` and `ego-browser` is available).
+
+### `GFLOW_CLI_EGO_BINARY`
+
+**What:** Optional path to the `ego lite` executable for Playwright `executable_path` fallback when `GFLOW_CLI_BROWSER_ENGINE` is `playwright`. Also checks `EGO_BINARY` and OS install locations.
+
+### `GFLOW_CLI_EGO_CLI`
+
+**What:** Optional path to the `ego-browser` NodeJS SDK CLI executable used when `GFLOW_CLI_BROWSER_ENGINE=ego`. Falls back to `ego-browser` on `PATH` and `~/.local/bin/ego-browser`.
 
 ### `GFLOW_CLI_UI_MODE`
 

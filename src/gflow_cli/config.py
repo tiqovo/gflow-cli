@@ -578,6 +578,7 @@ class Settings(BaseSettings):
         if v is None or v == "":
             return None
         return v
+
     concurrency: int = Field(default=1, ge=1, le=16)
     update_check: bool = Field(
         default=True,

@@ -103,9 +103,7 @@ class _EgoBridgeClient:
 
         connected = asyncio.get_running_loop().create_future()
 
-        async def _on_client(
-            reader: asyncio.StreamReader, writer: asyncio.StreamWriter
-        ) -> None:
+        async def _on_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
             self._reader = reader
             self._writer = writer
             if not connected.done():
@@ -148,6 +146,30 @@ class _EgoBridgeClient:
         self._read_task = asyncio.create_task(self._read_loop())
         return await self.call("init", {}, timeout=30.0)
 
+    def _handle_rpc_message(self, msg: dict[str, Any]) -> None:
+        if "id" in msg:
+            fut = self._pending.pop(int(msg["id"]), None)
+            if fut is None or fut.done():
+                return
+            if msg.get("ok"):
+                fut.set_result(msg.get("result"))
+            else:
+                err_msg = str(msg.get("error") or "ego-browser bridge error")
+                err_cls = (
+                    PlaywrightTimeoutError
+                    if msg.get("errorType") == "TimeoutError"
+                    else PlaywrightError
+                )
+                fut.set_exception(err_cls(err_msg))
+        elif "event" in msg:
+            self._dispatch_event(msg)
+
+    def _fail_pending(self) -> None:
+        for fut in self._pending.values():
+            if not fut.done():
+                fut.set_exception(PlaywrightError("ego-browser bridge disconnected"))
+        self._pending.clear()
+
     async def _read_loop(self) -> None:
         assert self._reader is not None
         try:
@@ -158,32 +180,12 @@ class _EgoBridgeClient:
                 line = raw.decode("utf-8", errors="replace").strip()
                 if not line:
                     continue
-                try:
-                    msg = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if "id" in msg:
-                    fut = self._pending.pop(int(msg["id"]), None)
-                    if fut is not None and not fut.done():
-                        if msg.get("ok"):
-                            fut.set_result(msg.get("result"))
-                        else:
-                            err_msg = str(msg.get("error") or "ego-browser bridge error")
-                            err_cls = (
-                                PlaywrightTimeoutError
-                                if msg.get("errorType") == "TimeoutError"
-                                else PlaywrightError
-                            )
-                            fut.set_exception(err_cls(err_msg))
-                elif "event" in msg:
-                    self._dispatch_event(msg)
+                with contextlib.suppress(json.JSONDecodeError):
+                    self._handle_rpc_message(json.loads(line))
         except Exception as exc:  # noqa: BLE001
             log.debug("ego_bridge.read_loop_ended", error=type(exc).__name__)
         finally:
-            for fut in self._pending.values():
-                if not fut.done():
-                    fut.set_exception(PlaywrightError("ego-browser bridge disconnected"))
-            self._pending.clear()
+            self._fail_pending()
 
     def _dispatch_event(self, msg: dict[str, Any]) -> None:
         page_id = str(msg.get("pageId") or "")
@@ -212,28 +214,20 @@ class _EgoBridgeClient:
             self._pending.pop(req_id, None)
             raise
 
-    async def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
+    async def _send_close_op(self) -> None:
         with contextlib.suppress(Exception):
-            if self._writer is not None and not self._writer.is_closing():
-                req_id = self._next_id
-                self._next_id += 1
-                fut: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-                self._pending[req_id] = fut
-                self._writer.write(
-                    (json.dumps({"id": req_id, "op": "close", "params": {}}) + "\n").encode()
-                )
-                await self._writer.drain()
-                await asyncio.wait_for(fut, timeout=10.0)
-        for task in list(self._bg_tasks):
-            task.cancel()
-        self._bg_tasks.clear()
-        if self._read_task is not None:
-            self._read_task.cancel()
-            with contextlib.suppress(BaseException):
-                await self._read_task
+            if self._writer is None or self._writer.is_closing():
+                return
+            req_id = self._next_id
+            self._next_id += 1
+            fut: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+            self._pending[req_id] = fut
+            payload = (json.dumps({"id": req_id, "op": "close", "params": {}}) + "\n").encode()
+            self._writer.write(payload)
+            await self._writer.drain()
+            await asyncio.wait_for(fut, timeout=10.0)
+
+    async def _close_transport(self) -> None:
         if self._writer is not None:
             self._writer.close()
             with contextlib.suppress(Exception):
@@ -242,15 +236,32 @@ class _EgoBridgeClient:
             self._server.close()
             with contextlib.suppress(Exception):
                 await self._server.wait_closed()
-        if self._proc is not None:
-            if self._proc.returncode is None:
-                self._proc.terminate()
-                try:
-                    await asyncio.wait_for(self._proc.wait(), timeout=4.0)
-                except (TimeoutError, asyncio.CancelledError):
-                    self._proc.kill()
-                    with contextlib.suppress(BaseException):
-                        await self._proc.wait()
+
+    async def _stop_subprocess(self) -> None:
+        if self._proc is None or self._proc.returncode is not None:
+            return
+        self._proc.terminate()
+        try:
+            await asyncio.wait_for(self._proc.wait(), timeout=4.0)
+        except (TimeoutError, asyncio.CancelledError):
+            self._proc.kill()
+            with contextlib.suppress(BaseException):
+                await self._proc.wait()
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        await self._send_close_op()
+        for task in list(self._bg_tasks):
+            task.cancel()
+        self._bg_tasks.clear()
+        if self._read_task is not None:
+            self._read_task.cancel()
+            with contextlib.suppress(BaseException):
+                await self._read_task
+        await self._close_transport()
+        await self._stop_subprocess()
         if self._tmp_dir is not None:
             with contextlib.suppress(Exception):
                 self._tmp_dir.cleanup()
@@ -549,9 +560,7 @@ class EgoFileChooser:
         self._chooser_id = chooser_id
 
     async def set_files(self, files: str | Path | list[str | Path]) -> None:
-        file_list = (
-            [str(f) for f in files] if isinstance(files, (list, tuple)) else [str(files)]
-        )
+        file_list = [str(f) for f in files] if isinstance(files, (list, tuple)) else [str(files)]
         await self._bridge.call(
             "file_chooser_set_files",
             {"pageId": self._page_id, "chooserId": self._chooser_id, "files": file_list},
@@ -565,9 +574,7 @@ class _ExpectFileChooserCM:
     def __init__(self, page: EgoPage, timeout_ms: int) -> None:
         self._page = page
         self._timeout_ms = timeout_ms
-        self._future: asyncio.Future[EgoFileChooser] = (
-            asyncio.get_running_loop().create_future()
-        )
+        self._future: asyncio.Future[EgoFileChooser] = asyncio.get_running_loop().create_future()
 
     @property
     def value(self) -> asyncio.Future[EgoFileChooser]:
@@ -585,12 +592,11 @@ class _ExpectFileChooserCM:
             self._future.set_exception(PlaywrightTimeoutError(msg))
 
 
-class EgoLocator:
-    """Chainable Playwright Locator-compatible proxy."""
+class _EgoLocatorChainMixin:
+    """Locator chaining builders shared by ``EgoLocator``."""
 
-    def __init__(self, page: EgoPage, chain: tuple[dict[str, Any], ...]) -> None:
-        self._page = page
-        self._chain = chain
+    _page: EgoPage
+    _chain: tuple[dict[str, Any], ...]
 
     def _extend(self, step: dict[str, Any]) -> EgoLocator:
         return EgoLocator(self._page, (*self._chain, step))
@@ -604,14 +610,10 @@ class EgoLocator:
             step["name"] = _serialize_text_spec(name)
         return self._extend(step)
 
-    def get_by_text(
-        self, text: str | re.Pattern[str], *, exact: bool = False
-    ) -> EgoLocator:
+    def get_by_text(self, text: str | re.Pattern[str], *, exact: bool = False) -> EgoLocator:
         return self._extend({"kind": "text", "text": _serialize_text_spec(text, exact=exact)})
 
-    def get_by_alt_text(
-        self, text: str | re.Pattern[str], *, exact: bool = False
-    ) -> EgoLocator:
+    def get_by_alt_text(self, text: str | re.Pattern[str], *, exact: bool = False) -> EgoLocator:
         return self._extend({"kind": "alt_text", "text": _serialize_text_spec(text, exact=exact)})
 
     def frame_locator(self, selector: str) -> EgoLocator:
@@ -647,18 +649,35 @@ class EgoLocator:
             ({"kind": "or", "a": list(self._chain), "b": list(other._chain)},),
         )
 
+
+class _EgoLocatorQueryMixin:
+    """Read/query operations shared by ``EgoLocator``."""
+
+    _page: EgoPage
+    _chain: tuple[dict[str, Any], ...]
+
+    async def _locator_query(
+        self,
+        query: str,
+        *,
+        arg: dict[str, Any] | None = None,
+        timeout: float = 60.0,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "pageId": self._page._page_id,  # noqa: SLF001
+            "chain": list(self._chain),
+            "query": query,
+        }
+        if arg is not None:
+            payload["arg"] = arg
+        return await self._page._bridge.call("locator_query", payload, timeout=timeout)  # noqa: SLF001
+
     async def count(self) -> int:
-        res = await self._page._bridge.call(  # noqa: SLF001
-            "locator_query",
-            {"pageId": self._page._page_id, "chain": list(self._chain), "query": "count"},  # noqa: SLF001
-        )
+        res = await self._locator_query("count")
         return int(res.get("count") or 0)
 
     async def _state(self) -> dict[str, bool]:
-        return await self._page._bridge.call(  # noqa: SLF001
-            "locator_query",
-            {"pageId": self._page._page_id, "chain": list(self._chain), "query": "state"},  # noqa: SLF001
-        )
+        return await self._locator_query("state")
 
     async def is_visible(self, **_kwargs: Any) -> bool:
         return bool((await self._state()).get("visible"))
@@ -672,9 +691,7 @@ class EgoLocator:
     async def is_checked(self, **_kwargs: Any) -> bool:
         return bool((await self._state()).get("checked"))
 
-    async def wait_for(
-        self, *, state: str = "visible", timeout: float | None = None
-    ) -> None:
+    async def wait_for(self, *, state: str = "visible", timeout: float | None = None) -> None:
         to_ms = int(timeout) if timeout is not None else 30_000
         await self._page._bridge.call(  # noqa: SLF001
             "locator_wait_for",
@@ -686,6 +703,77 @@ class EgoLocator:
             },
             timeout=max(30.0, (to_ms / 1000.0) + 10.0),
         )
+
+    async def bounding_box(self) -> dict[str, float] | None:
+        res = await self._locator_query("bounding_box")
+        if res.get("missing"):
+            return None
+        return res.get("rect")
+
+    async def inner_text(self, **_kwargs: Any) -> str:
+        res = await self._locator_query("inner_text")
+        if res.get("missing"):
+            msg = "Locator matched no elements"
+            raise PlaywrightError(msg)
+        return str(res.get("value") or "")
+
+    async def text_content(self, **_kwargs: Any) -> str | None:
+        res = await self._locator_query("text_content")
+        if res.get("missing"):
+            msg = "Locator matched no elements"
+            raise PlaywrightError(msg)
+        val = res.get("value")
+        return None if val is None else str(val)
+
+    async def input_value(self, **_kwargs: Any) -> str:
+        res = await self._locator_query("input_value")
+        if res.get("missing"):
+            msg = "Locator matched no elements"
+            raise PlaywrightError(msg)
+        return str(res.get("value") or "")
+
+    async def get_attribute(self, name: str, **_kwargs: Any) -> str | None:
+        res = await self._locator_query("get_attribute", arg={"name": name})
+        if res.get("missing"):
+            return None
+        val = res.get("value")
+        return None if val is None else str(val)
+
+    async def all_text_contents(self) -> list[str]:
+        res = await self._locator_query("all_text_contents")
+        raw_texts = cast("list[Any]", res.get("texts") or [])
+        return [str(t) for t in raw_texts]
+
+    async def all_inner_texts(self) -> list[str]:
+        res = await self._locator_query("all_inner_texts")
+        raw_texts = cast("list[Any]", res.get("texts") or [])
+        return [str(t) for t in raw_texts]
+
+    async def evaluate(
+        self, expression: str, arg: Any = _UNSET, /, *, timeout: float | None = None
+    ) -> Any:
+        to_s = max(15.0, (timeout / 1000.0) + 5.0) if timeout is not None else 30.0
+        res = await self._locator_query(
+            "evaluate",
+            arg={
+                "expression": expression,
+                "hasArg": arg is not _UNSET,
+                "arg": None if arg is _UNSET else arg,
+            },
+            timeout=to_s,
+        )
+        if res.get("missing"):
+            msg = "Locator matched no elements"
+            raise PlaywrightError(msg)
+        return res.get("result")
+
+
+class EgoLocator(_EgoLocatorChainMixin, _EgoLocatorQueryMixin):
+    """Chainable Playwright Locator-compatible proxy."""
+
+    def __init__(self, page: EgoPage, chain: tuple[dict[str, Any], ...]) -> None:
+        self._page = page
+        self._chain = chain
 
     async def _run_locator_handlers(self) -> None:
         if self._page._running_locator_handler:  # noqa: SLF001
@@ -829,92 +917,11 @@ class EgoLocator:
             },
         )
 
-    async def bounding_box(self) -> dict[str, float] | None:
-        res = await self._page._bridge.call(  # noqa: SLF001
-            "locator_query",
-            {"pageId": self._page._page_id, "chain": list(self._chain), "query": "bounding_box"},  # noqa: SLF001
-        )
-        if res.get("missing"):
-            return None
-        return res.get("rect")
-
-    async def inner_text(self, **_kwargs: Any) -> str:
-        res = await self._page._bridge.call(  # noqa: SLF001
-            "locator_query",
-            {"pageId": self._page._page_id, "chain": list(self._chain), "query": "inner_text"},  # noqa: SLF001
-        )
-        if res.get("missing"):
-            msg = "Locator matched no elements"
-            raise PlaywrightError(msg)
-        return str(res.get("value") or "")
-
-    async def text_content(self, **_kwargs: Any) -> str | None:
-        res = await self._page._bridge.call(  # noqa: SLF001
-            "locator_query",
-            {"pageId": self._page._page_id, "chain": list(self._chain), "query": "text_content"},  # noqa: SLF001
-        )
-        if res.get("missing"):
-            msg = "Locator matched no elements"
-            raise PlaywrightError(msg)
-        val = res.get("value")
-        return None if val is None else str(val)
-
-    async def input_value(self, **_kwargs: Any) -> str:
-        res = await self._page._bridge.call(  # noqa: SLF001
-            "locator_query",
-            {"pageId": self._page._page_id, "chain": list(self._chain), "query": "input_value"},  # noqa: SLF001
-        )
-        if res.get("missing"):
-            msg = "Locator matched no elements"
-            raise PlaywrightError(msg)
-        return str(res.get("value") or "")
-
-    async def get_attribute(self, name: str, **_kwargs: Any) -> str | None:
-        res = await self._page._bridge.call(  # noqa: SLF001
-            "locator_query",
-            {
-                "pageId": self._page._page_id,  # noqa: SLF001
-                "chain": list(self._chain),
-                "query": "get_attribute",
-                "arg": {"name": name},
-            },
-        )
-        if res.get("missing"):
-            return None
-        val = res.get("value")
-        return None if val is None else str(val)
-
-    async def all_text_contents(self) -> list[str]:
-        res = await self._page._bridge.call(  # noqa: SLF001
-            "locator_query",
-            {
-                "pageId": self._page._page_id,  # noqa: SLF001
-                "chain": list(self._chain),
-                "query": "all_text_contents",
-            },
-        )
-        raw_texts = cast("list[Any]", res.get("texts") or [])
-        return [str(t) for t in raw_texts]
-
-    async def all_inner_texts(self) -> list[str]:
-        res = await self._page._bridge.call(  # noqa: SLF001
-            "locator_query",
-            {
-                "pageId": self._page._page_id,  # noqa: SLF001
-                "chain": list(self._chain),
-                "query": "all_inner_texts",
-            },
-        )
-        raw_texts = cast("list[Any]", res.get("texts") or [])
-        return [str(t) for t in raw_texts]
-
     async def set_input_files(
         self, files: str | Path | list[str | Path], *, timeout: float | None = None
     ) -> None:
         to_ms = int(timeout) if timeout is not None else 30_000
-        file_list = (
-            [str(f) for f in files] if isinstance(files, (list, tuple)) else [str(files)]
-        )
+        file_list = [str(f) for f in files] if isinstance(files, (list, tuple)) else [str(files)]
         await self._page._bridge.call(  # noqa: SLF001
             "locator_set_input_files",
             {
@@ -926,215 +933,13 @@ class EgoLocator:
             timeout=max(30.0, (to_ms / 1000.0) + 10.0),
         )
 
-    async def evaluate(
-        self, expression: str, arg: Any = _UNSET, /, *, timeout: float | None = None
-    ) -> Any:
-        to_s = max(15.0, (timeout / 1000.0) + 5.0) if timeout is not None else 30.0
-        res = await self._page._bridge.call(  # noqa: SLF001
-            "locator_query",
-            {
-                "pageId": self._page._page_id,  # noqa: SLF001
-                "chain": list(self._chain),
-                "query": "evaluate",
-                "arg": {
-                    "expression": expression,
-                    "hasArg": arg is not _UNSET,
-                    "arg": None if arg is _UNSET else arg,
-                },
-            },
-            timeout=to_s,
-        )
-        if res.get("missing"):
-            msg = "Locator matched no elements"
-            raise PlaywrightError(msg)
-        return res.get("result")
 
+class _EgoPageQueryMixin:
+    """Query, wait, evaluation, screenshot, and locator helpers for ``EgoPage``."""
 
-class EgoPage:
-    """Playwright Page-compatible proxy over one page inside an Ego TaskSpace."""
-
-    def __init__(self, bridge: _EgoBridgeClient, context: EgoBrowserContext, page_id: str) -> None:
-        self._bridge = bridge
-        self.context = context
-        self._page_id = page_id
-        self.url = "about:blank"
-        self._closed = False
-        self._listeners: dict[str, list[Callable[..., Any]]] = {}
-        self._routes: list[tuple[Any, Callable[..., Any]]] = []
-        self._locator_handlers: list[tuple[EgoLocator, Callable[..., Any]]] = []
-        self._running_locator_handler = False
-        self._requests_by_id: dict[str, EgoRequest] = {}
-        self._armed_file_chooser: _ExpectFileChooserCM | None = None
-        self.keyboard = EgoKeyboard(bridge, page_id)
-        self.mouse = EgoMouse(bridge, page_id)
-        self.request = EgoAPIRequestContext(bridge, lambda: self._page_id)
-
-    def is_closed(self) -> bool:
-        return self._closed
-
-    async def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        await self._bridge.call("close_page", {"pageId": self._page_id}, timeout=10.0)
-
-    def on(self, event: str, handler: Callable[..., Any]) -> None:
-        self._listeners.setdefault(event, []).append(handler)
-
-    def remove_listener(self, event: str, handler: Callable[..., Any]) -> None:
-        handlers = self._listeners.get(event)
-        if handlers and handler in handlers:
-            handlers.remove(handler)
-
-    def _emit(self, event: str, arg: Any) -> None:
-        for handler in list(self._listeners.get(event, [])):
-            try:
-                res = handler(arg)
-                if asyncio.iscoroutine(res):
-                    self._bridge.spawn_bg(res)
-            except Exception as exc:  # noqa: BLE001
-                log.debug("ego_page.listener_error", event=event, error=type(exc).__name__)
-
-    async def route(self, url_pattern: Any, handler: Callable[..., Any]) -> None:
-        was_empty = len(self._routes) == 0 and len(self.context._routes) == 0  # noqa: SLF001
-        self._routes.append((url_pattern, handler))
-        if was_empty:
-            await self._bridge.call(
-                "set_fetch_interception",
-                {"pageId": self._page_id, "enabled": True},
-                timeout=15.0,
-            )
-
-    async def unroute(self, url_pattern: Any, handler: Callable[..., Any] | None = None) -> None:
-        self._routes = [
-            (pat, fn)
-            for pat, fn in self._routes
-            if not (pat == url_pattern and (handler is None or fn is handler))
-        ]
-        if len(self._routes) == 0 and len(self.context._routes) == 0:  # noqa: SLF001
-            await self._bridge.call(
-                "set_fetch_interception",
-                {"pageId": self._page_id, "enabled": False},
-                timeout=10.0,
-            )
-
-    async def _handle_route_paused(self, msg: dict[str, Any]) -> None:
-        fetch_request_id = str(msg["fetchRequestId"])
-        network_id = msg.get("networkId")
-        req: EgoRequest | None = (
-            self._requests_by_id.get(str(network_id)) if network_id else None
-        )
-        if req is None:
-            req = EgoRequest(
-                url=str(msg.get("url") or ""),
-                method=str(msg.get("method") or "GET"),
-                post_data=msg.get("postData"),
-                headers=_normalize_headers(msg.get("headers")),
-                resource_type=str(msg.get("resourceType") or ""),
-            )
-            if network_id:
-                self._requests_by_id[str(network_id)] = req
-
-        route = EgoRoute(
-            bridge=self._bridge,
-            page_id=self._page_id,
-            fetch_request_id=fetch_request_id,
-            request=req,
-        )
-        try:
-            handlers = [*self._routes, *self.context._routes]  # noqa: SLF001
-            for pattern, fn in reversed(handlers):
-                if _url_matches(pattern, req.url):
-                    res = fn(route, req)
-                    if asyncio.iscoroutine(res):
-                        await res
-                    if route.handled:
-                        break
-        except Exception as exc:  # noqa: BLE001
-            log.warning("ego_page.route_handler_error", error=type(exc).__name__)
-        finally:
-            if not route.handled:
-                await route.continue_()
-
-    def _handle_bridge_event(self, msg: dict[str, Any]) -> None:
-        ev = msg.get("event")
-        if ev == "navigated":
-            url = str(msg.get("url") or "")
-            if url:
-                self.url = url
-        elif ev == "request":
-            req_id = str(msg.get("requestId") or "")
-            req = self._requests_by_id.get(req_id)
-            if req is None:
-                req = EgoRequest(
-                    url=str(msg.get("url") or ""),
-                    method=str(msg.get("method") or "GET"),
-                    post_data=msg.get("postData"),
-                    headers=_normalize_headers(msg.get("headers")),
-                    resource_type=str(msg.get("resourceType") or ""),
-                )
-                if req_id:
-                    self._requests_by_id[req_id] = req
-            else:
-                if msg.get("postData") is not None:
-                    req.post_data = msg.get("postData")
-            self._emit("request", req)
-        elif ev == "response":
-            req_id = str(msg.get("requestId") or "")
-            req = self._requests_by_id.pop(req_id, None)
-            resp = EgoResponse(
-                bridge=self._bridge,
-                page_id=self._page_id,
-                request_id=req_id,
-                url=str(msg.get("url") or ""),
-                status=int(msg.get("status") or 0),
-                status_text=str(msg.get("statusText") or ""),
-                headers=msg.get("headers") or {},
-                request=req,
-            )
-            self._emit("response", resp)
-        elif ev == "requestfailed":
-            req_id = str(msg.get("requestId") or "")
-            req = self._requests_by_id.pop(req_id, None)
-            if req is not None:
-                self._emit("requestfailed", req)
-        elif ev == "route_paused":
-            self._bridge.spawn_bg(self._handle_route_paused(msg))
-
-    async def goto(
-        self,
-        url: str,
-        *,
-        wait_until: str | None = None,
-        timeout: float | None = None,
-        referer: str | None = None,
-    ) -> None:
-        to_ms = int(timeout) if timeout is not None else 30_000
-        res = await self._bridge.call(
-            "goto",
-            {
-                "pageId": self._page_id,
-                "url": url,
-                "waitUntil": wait_until or "load",
-                "timeout": to_ms,
-                "referer": referer,
-            },
-            timeout=max(30.0, (to_ms / 1000.0) + 15.0),
-        )
-        if res and res.get("url"):
-            self.url = str(res["url"])
-
-    async def reload(
-        self, *, wait_until: str | None = None, timeout: float | None = None
-    ) -> None:
-        to_ms = int(timeout) if timeout is not None else 30_000
-        res = await self._bridge.call(
-            "reload",
-            {"pageId": self._page_id, "waitUntil": wait_until or "load", "timeout": to_ms},
-            timeout=max(30.0, (to_ms / 1000.0) + 15.0),
-        )
-        if res and res.get("url"):
-            self.url = str(res["url"])
+    _bridge: _EgoBridgeClient
+    _page_id: str
+    url: str
 
     async def title(self) -> str:
         res = await self._bridge.call("title", {"pageId": self._page_id})
@@ -1143,9 +948,6 @@ class EgoPage:
     async def content(self) -> str:
         res = await self._bridge.call("content", {"pageId": self._page_id})
         return str(res.get("content") or "")
-
-    async def bring_to_front(self) -> None:
-        await self._bridge.call("bring_to_front", {"pageId": self._page_id})
 
     async def evaluate(self, expression: str, arg: Any = _UNSET, /, **_kwargs: Any) -> Any:
         res = await self._bridge.call(
@@ -1160,9 +962,7 @@ class EgoPage:
         )
         return res.get("result")
 
-    async def eval_on_selector_all(
-        self, selector: str, expression: str, arg: Any = _UNSET
-    ) -> Any:
+    async def eval_on_selector_all(self, selector: str, expression: str, arg: Any = _UNSET) -> Any:
         res = await self._bridge.call(
             "eval_on_selector_all",
             {
@@ -1236,37 +1036,230 @@ class EgoPage:
         return b""
 
     def locator(self, selector: str) -> EgoLocator:
-        return EgoLocator(self, ({"kind": "locator", "selector": selector},))
+        return EgoLocator(cast("EgoPage", self), ({"kind": "locator", "selector": selector},))
 
-    def get_by_role(
-        self, role: str, *, name: str | re.Pattern[str] | None = None
-    ) -> EgoLocator:
+    def get_by_role(self, role: str, *, name: str | re.Pattern[str] | None = None) -> EgoLocator:
         step: dict[str, Any] = {"kind": "role", "role": role}
         if name is not None:
             step["name"] = _serialize_text_spec(name)
-        return EgoLocator(self, (step,))
+        return EgoLocator(cast("EgoPage", self), (step,))
 
-    def get_by_text(
-        self, text: str | re.Pattern[str], *, exact: bool = False
-    ) -> EgoLocator:
+    def get_by_text(self, text: str | re.Pattern[str], *, exact: bool = False) -> EgoLocator:
         return EgoLocator(
-            self,
+            cast("EgoPage", self),
             ({"kind": "text", "text": _serialize_text_spec(text, exact=exact)},),
         )
 
-    def get_by_alt_text(
-        self, text: str | re.Pattern[str], *, exact: bool = False
-    ) -> EgoLocator:
+    def get_by_alt_text(self, text: str | re.Pattern[str], *, exact: bool = False) -> EgoLocator:
         return EgoLocator(
-            self,
+            cast("EgoPage", self),
             ({"kind": "alt_text", "text": _serialize_text_spec(text, exact=exact)},),
         )
 
     def frame_locator(self, selector: str) -> EgoLocator:
         return EgoLocator(
-            self,
+            cast("EgoPage", self),
             ({"kind": "frame", "chain": [{"kind": "locator", "selector": selector}]},),
         )
+
+
+class EgoPage(_EgoPageQueryMixin):
+    """Playwright Page-compatible proxy over one page inside an Ego TaskSpace."""
+
+    def __init__(self, bridge: _EgoBridgeClient, context: EgoBrowserContext, page_id: str) -> None:
+        self._bridge = bridge
+        self.context = context
+        self._page_id = page_id
+        self.url = "about:blank"
+        self._closed = False
+        self._listeners: dict[str, list[Callable[..., Any]]] = {}
+        self._routes: list[tuple[Any, Callable[..., Any]]] = []
+        self._locator_handlers: list[tuple[EgoLocator, Callable[..., Any]]] = []
+        self._running_locator_handler = False
+        self._requests_by_id: dict[str, EgoRequest] = {}
+        self._armed_file_chooser: _ExpectFileChooserCM | None = None
+        self.keyboard = EgoKeyboard(bridge, page_id)
+        self.mouse = EgoMouse(bridge, page_id)
+        self.request = EgoAPIRequestContext(bridge, lambda: self._page_id)
+
+    def is_closed(self) -> bool:
+        return self._closed
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        await self._bridge.call("close_page", {"pageId": self._page_id}, timeout=10.0)
+
+    def on(self, event: str, handler: Callable[..., Any]) -> None:
+        self._listeners.setdefault(event, []).append(handler)
+
+    def remove_listener(self, event: str, handler: Callable[..., Any]) -> None:
+        handlers = self._listeners.get(event)
+        if handlers and handler in handlers:
+            handlers.remove(handler)
+
+    def _emit(self, event: str, arg: Any) -> None:
+        for handler in list(self._listeners.get(event, [])):
+            try:
+                res = handler(arg)
+                if asyncio.iscoroutine(res):
+                    self._bridge.spawn_bg(res)
+            except Exception as exc:  # noqa: BLE001
+                log.debug("ego_page.listener_error", event=event, error=type(exc).__name__)
+
+    async def route(self, url_pattern: Any, handler: Callable[..., Any]) -> None:
+        was_empty = len(self._routes) == 0 and len(self.context._routes) == 0  # noqa: SLF001
+        self._routes.append((url_pattern, handler))
+        if was_empty:
+            await self._bridge.call(
+                "set_fetch_interception",
+                {"pageId": self._page_id, "enabled": True},
+                timeout=15.0,
+            )
+
+    async def unroute(self, url_pattern: Any, handler: Callable[..., Any] | None = None) -> None:
+        self._routes = [
+            (pat, fn)
+            for pat, fn in self._routes
+            if not (pat == url_pattern and (handler is None or fn is handler))
+        ]
+        if len(self._routes) == 0 and len(self.context._routes) == 0:  # noqa: SLF001
+            await self._bridge.call(
+                "set_fetch_interception",
+                {"pageId": self._page_id, "enabled": False},
+                timeout=10.0,
+            )
+
+    async def _handle_route_paused(self, msg: dict[str, Any]) -> None:
+        fetch_request_id = str(msg["fetchRequestId"])
+        network_id = msg.get("networkId")
+        req: EgoRequest | None = self._requests_by_id.get(str(network_id)) if network_id else None
+        if req is None:
+            req = EgoRequest(
+                url=str(msg.get("url") or ""),
+                method=str(msg.get("method") or "GET"),
+                post_data=msg.get("postData"),
+                headers=_normalize_headers(msg.get("headers")),
+                resource_type=str(msg.get("resourceType") or ""),
+            )
+            if network_id:
+                self._requests_by_id[str(network_id)] = req
+
+        route = EgoRoute(
+            bridge=self._bridge,
+            page_id=self._page_id,
+            fetch_request_id=fetch_request_id,
+            request=req,
+        )
+        try:
+            handlers = [*self._routes, *self.context._routes]  # noqa: SLF001
+            for pattern, fn in reversed(handlers):
+                if _url_matches(pattern, req.url):
+                    res = fn(route, req)
+                    if asyncio.iscoroutine(res):
+                        await res
+                    if route.handled:
+                        break
+        except Exception as exc:  # noqa: BLE001
+            log.warning("ego_page.route_handler_error", error=type(exc).__name__)
+        finally:
+            if not route.handled:
+                await route.continue_()
+
+    def _handle_request_event(self, msg: dict[str, Any]) -> None:
+        req_id = str(msg.get("requestId") or "")
+        req = self._requests_by_id.get(req_id)
+        if req is None:
+            req = EgoRequest(
+                url=str(msg.get("url") or ""),
+                method=str(msg.get("method") or "GET"),
+                post_data=msg.get("postData"),
+                headers=_normalize_headers(msg.get("headers")),
+                resource_type=str(msg.get("resourceType") or ""),
+            )
+            if req_id:
+                self._requests_by_id[req_id] = req
+        elif msg.get("postData") is not None:
+            req.post_data = msg.get("postData")
+        self._emit("request", req)
+
+    def _handle_response_event(self, msg: dict[str, Any]) -> None:
+        req_id = str(msg.get("requestId") or "")
+        req = self._requests_by_id.pop(req_id, None)
+        resp = EgoResponse(
+            bridge=self._bridge,
+            page_id=self._page_id,
+            request_id=req_id,
+            url=str(msg.get("url") or ""),
+            status=int(msg.get("status") or 0),
+            status_text=str(msg.get("statusText") or ""),
+            headers=msg.get("headers") or {},
+            request=req,
+        )
+        self._emit("response", resp)
+
+    def _handle_bridge_event(self, msg: dict[str, Any]) -> None:
+        ev = msg.get("event")
+        if ev == "navigated":
+            url = str(msg.get("url") or "")
+            if url:
+                self.url = url
+        elif ev == "request":
+            self._handle_request_event(msg)
+        elif ev == "response":
+            self._handle_response_event(msg)
+        elif ev == "requestfailed":
+            req_id = str(msg.get("requestId") or "")
+            req = self._requests_by_id.pop(req_id, None)
+            if req is not None:
+                self._emit("requestfailed", req)
+        elif ev == "route_paused":
+            self._bridge.spawn_bg(self._handle_route_paused(msg))
+
+    async def goto(
+        self,
+        url: str,
+        *,
+        wait_until: str | None = None,
+        timeout: float | None = None,
+        referer: str | None = None,
+    ) -> None:
+        to_ms = int(timeout) if timeout is not None else 30_000
+        res = await self._bridge.call(
+            "goto",
+            {
+                "pageId": self._page_id,
+                "url": url,
+                "waitUntil": wait_until or "load",
+                "timeout": to_ms,
+                "referer": referer,
+            },
+            timeout=max(30.0, (to_ms / 1000.0) + 15.0),
+        )
+        if res and res.get("url"):
+            self.url = str(res["url"])
+
+    async def reload(self, *, wait_until: str | None = None, timeout: float | None = None) -> None:
+        to_ms = int(timeout) if timeout is not None else 30_000
+        res = await self._bridge.call(
+            "reload",
+            {"pageId": self._page_id, "waitUntil": wait_until or "load", "timeout": to_ms},
+            timeout=max(30.0, (to_ms / 1000.0) + 15.0),
+        )
+        if res and res.get("url"):
+            self.url = str(res["url"])
+
+    async def title(self) -> str:
+        res = await self._bridge.call("title", {"pageId": self._page_id})
+        return str(res.get("title") or "")
+
+    async def content(self) -> str:
+        res = await self._bridge.call("content", {"pageId": self._page_id})
+        return str(res.get("content") or "")
+
+    async def bring_to_front(self) -> None:
+        await self._bridge.call("bring_to_front", {"pageId": self._page_id})
 
     async def add_locator_handler(
         self, locator: EgoLocator, handler: Callable[[EgoLocator], Any]
@@ -1275,7 +1268,9 @@ class EgoPage:
 
     async def remove_locator_handler(self, locator: EgoLocator) -> None:
         self._locator_handlers = [
-            (loc, fn) for loc, fn in self._locator_handlers if loc._chain != locator._chain  # noqa: SLF001
+            (loc, fn)
+            for loc, fn in self._locator_handlers
+            if loc._chain != locator._chain  # noqa: SLF001
         ]
 
     def expect_file_chooser(self, *, timeout: float = 30_000) -> _ExpectFileChooserCM:

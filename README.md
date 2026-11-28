@@ -123,6 +123,22 @@ Scripts that branch on exit codes can opt in to the stable core now (0 ok, 1 err
 
 > **Why `--browser chrome`?** It is the only strategy that marks the profile as a real-Chrome profile, which is what later generation runs open it with. The default `auto` picks it whenever Chrome is installed — see [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
 
+### Using Ego browser (this fork)
+
+This fork adds native support for **Ego browser (`ego lite`)** via the `ego-browser` TaskSpace SDK so you can drive an already running, already signed-in `ego lite` session without installing Google Chrome, downloading Playwright Chromium, or exporting cookies:
+
+```bash
+export GFLOW_CLI_BROWSER_ENGINE=ego
+export GFLOW_CLI_AUTH_BROWSER=ego
+export GFLOW_CLI_WIRE_READS=0          # optional: keep all reads in the running Ego session
+
+gflow auth login --browser ego         # attaches to running ego lite default profile via TaskSpaces
+gflow auth status
+gflow credits user
+```
+
+See [docs/CONFIGURATION.md](docs/CONFIGURATION.md#gflow_cli_browser_engine) and [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) for `GFLOW_CLI_EGO_BINARY` / `GFLOW_CLI_EGO_CLI` options and fallback modes.
+
 > **Installing from a local checkout?** `uv tool install <path>` **ignores `uv.lock`** and resolves dependencies from the `pyproject.toml` ranges, so it can hand you a Playwright build this project has never tested. Playwright ships the browser driver, and an untested minor can wedge a generation silently. Carry the locked version explicitly:
 >
 > ```bash

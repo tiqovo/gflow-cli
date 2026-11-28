@@ -36,11 +36,7 @@ class EgoBrowserStrategy(RealChromeStrategy):
     def _should_use_ego_sdk(self) -> bool:
         if get_settings().browser_engine == BrowserEngine.EGO:
             return True
-        return (
-            not is_ego_available()
-            and resolved_ego_binary() is None
-            and is_ego_cli_available()
-        )
+        return not is_ego_available() and resolved_ego_binary() is None and is_ego_cli_available()
 
     async def login(self, profile_dir: Path, headless: bool) -> None:
         if self._should_use_ego_sdk():
@@ -88,8 +84,7 @@ class EgoBrowserStrategy(RealChromeStrategy):
                         "/",
                     ):
                         wiz_expr = (
-                            "() => Boolean(window.WIZ_global_data && "
-                            "window.WIZ_global_data.SNlM0e)"
+                            "() => Boolean(window.WIZ_global_data && window.WIZ_global_data.SNlM0e)"
                         )
                         has_wiz = bool(await page.evaluate(wiz_expr))
                         btn = page.locator(NEW_PROJECT_BUTTON).first
