@@ -13,6 +13,7 @@ import os
 import re
 import secrets
 import tempfile
+from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -61,6 +62,25 @@ def _serialize_text_spec(spec: Any, *, exact: bool = False) -> Any:
     return str(spec)
 
 
+def _cdp_fetch_patterns(
+    handlers: list[tuple[Any, Callable[..., Any]]],
+) -> list[dict[str, str]] | None:
+    """Convert Playwright string glob route patterns into scoped CDP Fetch patterns.
+
+    Returns ``None`` (broad ``*`` fallback) when any handler uses a callable or regex.
+    """
+    globs: list[str] = []
+    for pat, _ in handlers:
+        if not isinstance(pat, str) or not pat:
+            return None
+        cdp_pat = pat.replace("**", "*")
+        if cdp_pat not in globs:
+            globs.append(cdp_pat)
+    if not globs:
+        return None
+    return [{"urlPattern": g, "resourceType": rt} for g in globs for rt in ("XHR", "Fetch")]
+
+
 class _EgoBridgeClient:
     """Persistent Unix-socket NDJSON-RPC connection to `ego-browser nodejs`."""
 
@@ -72,6 +92,8 @@ class _EgoBridgeClient:
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
         self._read_task: asyncio.Task[None] | None = None
+        self._drain_tasks: list[asyncio.Task[None]] = []
+        self._stderr_tail: deque[str] = deque(maxlen=40)
         self._pending: dict[int, asyncio.Future[Any]] = {}
         self._next_id = 1
         self._pages: dict[str, EgoPage] = {}
@@ -86,10 +108,34 @@ class _EgoBridgeClient:
     def register_page(self, page: EgoPage) -> None:
         self._pages[page._page_id] = page  # noqa: SLF001
 
+    def _on_bg_done(self, task: asyncio.Task[Any]) -> None:
+        self._bg_tasks.discard(task)
+        if not task.cancelled():
+            exc = task.exception()
+            if exc is not None:
+                log.warning(
+                    "ego_bridge.bg_task_error",
+                    error=type(exc).__name__,
+                    detail=str(exc)[:200],
+                )
+
     def spawn_bg(self, coro: Any) -> None:
         task = asyncio.create_task(coro)
         self._bg_tasks.add(task)
-        task.add_done_callback(self._bg_tasks.discard)
+        task.add_done_callback(self._on_bg_done)
+
+    async def _drain_pipe(self, stream: asyncio.StreamReader | None, record: bool) -> None:
+        if stream is None:
+            return
+        with contextlib.suppress(Exception):
+            while True:
+                raw = await stream.readline()
+                if not raw:
+                    break
+                if record:
+                    line = raw.decode("utf-8", errors="replace").rstrip()
+                    if line:
+                        self._stderr_tail.append(line[:300])
 
     async def start(self) -> dict[str, Any]:
         ego_cli = resolved_ego_cli()
@@ -133,6 +179,10 @@ class _EgoBridgeClient:
         await self._proc.stdin.drain()
         self._proc.stdin.close()
 
+        self._drain_tasks = [
+            asyncio.create_task(self._drain_pipe(self._proc.stdout, False)),
+            asyncio.create_task(self._drain_pipe(self._proc.stderr, True)),
+        ]
         try:
             await asyncio.wait_for(connected, timeout=20.0)
         except Exception as exc:
@@ -183,8 +233,15 @@ class _EgoBridgeClient:
                 with contextlib.suppress(json.JSONDecodeError):
                     self._handle_rpc_message(json.loads(line))
         except Exception as exc:  # noqa: BLE001
-            log.debug("ego_bridge.read_loop_ended", error=type(exc).__name__)
+            log.debug("ego_bridge.read_loop_error", error=type(exc).__name__)
         finally:
+            if not self._closed:
+                self._closed = True
+                log.warning(
+                    "ego_bridge.read_loop_ended",
+                    returncode=self._proc.returncode if self._proc else None,
+                    stderr_tail=list(self._stderr_tail)[-10:],
+                )
             self._fail_pending()
 
     def _dispatch_event(self, msg: dict[str, Any]) -> None:
@@ -256,6 +313,9 @@ class _EgoBridgeClient:
         for task in list(self._bg_tasks):
             task.cancel()
         self._bg_tasks.clear()
+        for task in self._drain_tasks:
+            task.cancel()
+        self._drain_tasks.clear()
         if self._read_task is not None:
             self._read_task.cancel()
             with contextlib.suppress(BaseException):
@@ -1108,15 +1168,18 @@ class EgoPage(_EgoPageQueryMixin):
             except Exception as exc:  # noqa: BLE001
                 log.debug("ego_page.listener_error", event=event, error=type(exc).__name__)
 
+    async def _sync_fetch_interception(self) -> None:
+        handlers = [*self._routes, *self.context._routes]  # noqa: SLF001
+        params: dict[str, Any] = {"pageId": self._page_id, "enabled": bool(handlers)}
+        if handlers:
+            patterns = _cdp_fetch_patterns(handlers)
+            if patterns is not None:
+                params["patterns"] = patterns
+        await self._bridge.call("set_fetch_interception", params, timeout=15.0)
+
     async def route(self, url_pattern: Any, handler: Callable[..., Any]) -> None:
-        was_empty = len(self._routes) == 0 and len(self.context._routes) == 0  # noqa: SLF001
         self._routes.append((url_pattern, handler))
-        if was_empty:
-            await self._bridge.call(
-                "set_fetch_interception",
-                {"pageId": self._page_id, "enabled": True},
-                timeout=15.0,
-            )
+        await self._sync_fetch_interception()
 
     async def unroute(self, url_pattern: Any, handler: Callable[..., Any] | None = None) -> None:
         self._routes = [
@@ -1124,12 +1187,7 @@ class EgoPage(_EgoPageQueryMixin):
             for pat, fn in self._routes
             if not (pat == url_pattern and (handler is None or fn is handler))
         ]
-        if len(self._routes) == 0 and len(self.context._routes) == 0:  # noqa: SLF001
-            await self._bridge.call(
-                "set_fetch_interception",
-                {"pageId": self._page_id, "enabled": False},
-                timeout=10.0,
-            )
+        await self._sync_fetch_interception()
 
     async def _handle_route_paused(self, msg: dict[str, Any]) -> None:
         fetch_request_id = str(msg["fetchRequestId"])
@@ -1303,11 +1361,7 @@ class EgoBrowserContext:
         self._bridge.register_page(p)
         self.pages.append(p)
         if self._routes:
-            await self._bridge.call(
-                "set_fetch_interception",
-                {"pageId": pid, "enabled": True},
-                timeout=15.0,
-            )
+            await p._sync_fetch_interception()  # noqa: SLF001
         return p
 
     async def add_init_script(self, script: str) -> None:
@@ -1325,16 +1379,10 @@ class EgoBrowserContext:
         return None
 
     async def route(self, url_pattern: Any, handler: Callable[..., Any]) -> None:
-        was_empty = len(self._routes) == 0
         self._routes.append((url_pattern, handler))
-        if was_empty:
-            for p in self.pages:
-                if not p.is_closed() and not p._routes:  # noqa: SLF001
-                    await self._bridge.call(
-                        "set_fetch_interception",
-                        {"pageId": p._page_id, "enabled": True},  # noqa: SLF001
-                        timeout=15.0,
-                    )
+        for p in self.pages:
+            if not p.is_closed():
+                await p._sync_fetch_interception()  # noqa: SLF001
 
     async def unroute(self, url_pattern: Any, handler: Callable[..., Any] | None = None) -> None:
         self._routes = [
@@ -1342,14 +1390,9 @@ class EgoBrowserContext:
             for pat, fn in self._routes
             if not (pat == url_pattern and (handler is None or fn is handler))
         ]
-        if len(self._routes) == 0:
-            for p in self.pages:
-                if not p.is_closed() and not p._routes:  # noqa: SLF001
-                    await self._bridge.call(
-                        "set_fetch_interception",
-                        {"pageId": p._page_id, "enabled": False},  # noqa: SLF001
-                        timeout=10.0,
-                    )
+        for p in self.pages:
+            if not p.is_closed():
+                await p._sync_fetch_interception()  # noqa: SLF001
 
     def on(self, *_args: Any) -> None:
         return None

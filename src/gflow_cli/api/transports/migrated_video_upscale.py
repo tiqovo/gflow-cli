@@ -155,8 +155,12 @@ async def _open_download_menu(page: Page, *, project_id: str, media_id: str) -> 
     )
     download_btn = await wait_for_or_none(page, DOWNLOAD_BUTTON_SELECTOR, 15_000)
     if download_btn:
-        await download_btn.click()
-        await page.wait_for_timeout(500)
+        for attempt in range(2):
+            await download_btn.click()
+            if await wait_for_or_none(page, '[role="menuitem"]', 2_000) is not None:
+                return
+            if attempt == 0:
+                await page.wait_for_timeout(800)
         return
     await open_tile_download_menu(
         page,

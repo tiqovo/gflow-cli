@@ -248,7 +248,7 @@ function inPageLocatorExec({ chain, op, arg }) {
       const ch = sel[i];
       if (q) {
         cur += ch;
-        if (ch === "\\" && i + 1 < sel.length) cur += strNext(sel, ++i);
+        if (ch === "\\" && i + 1 < sel.length) cur += sel[++i];
         else if (ch === q) q = null;
         continue;
       }
@@ -297,7 +297,6 @@ function inPageLocatorExec({ chain, op, arg }) {
     if (!el.isConnected) return false;
     const style = window.getComputedStyle(el);
     if (!style || style.display === "none" || style.visibility === "hidden") return false;
-    if (parseFloat(style.opacity || "1") <= 0) return false;
     if (el.hasAttribute("hidden")) return false;
     const rects = el.getClientRects();
     if (rects.length === 0) return false;
@@ -757,21 +756,20 @@ function inPageLocatorExec({ chain, op, arg }) {
     return { ok: true };
   }
   if (op === "prepare_fill") {
+    el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
     el.focus();
+    const r = el.getBoundingClientRect();
+    const rect = { x: r.x, y: r.y, width: r.width, height: r.height };
     if (el.isContentEditable) {
       const sel = window.getSelection();
       const range = document.createRange();
       range.selectNodeContents(el);
       sel.removeAllRanges();
       sel.addRange(range);
-      return { contentEditable: true };
+      return { contentEditable: true, rect };
     }
-    if ("value" in el) {
-      el.value = "";
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      return { contentEditable: false };
-    }
-    return { contentEditable: false };
+    if (typeof el.select === "function") el.select();
+    return { contentEditable: false, rect };
   }
   if (op === "set_input_direct") {
     el.focus();
@@ -1058,11 +1056,21 @@ async function handleRpc(op, params) {
       await waitForLocatorCondition(state, params.chain, "visible", timeout);
       const prep = await execLocatorOp(state, params.chain, "prepare_fill");
       if (prep.missing) throw new Error("Locator matched no elements");
+      const val = String(params.value ?? "");
       if (prep.contentEditable) {
         await page.keyboard.press("Backspace");
-        if (params.value) await page.keyboard.insertText(String(params.value));
+        if (val) await page.keyboard.insertText(val);
       } else {
-        await execLocatorOp(state, params.chain, "set_input_direct", { value: String(params.value ?? "") });
+        if (prep.rect && prep.rect.width > 0 && prep.rect.height > 0) {
+          await page.mouse.click(prep.rect.x + prep.rect.width / 2, prep.rect.y + prep.rect.height / 2);
+        }
+        await execLocatorOp(state, params.chain, "prepare_fill");
+        await page.keyboard.press("Backspace");
+        if (val) await page.keyboard.insertText(val);
+        const cur = await execLocatorOp(state, params.chain, "input_value");
+        if (cur.value !== val) {
+          await execLocatorOp(state, params.chain, "set_input_direct", { value: val });
+        }
       }
       return { ok: true };
     }

@@ -15,6 +15,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api._ego_engine import (
     EgoPlaywright,
+    _cdp_fetch_patterns,
     _normalize_headers,
     _serialize_text_spec,
     _url_matches,
@@ -51,6 +52,39 @@ def test_normalize_headers() -> None:
         "x-test": "42",
     }
     assert _normalize_headers(None) == {}
+
+
+def test_cdp_fetch_patterns_scoping() -> None:
+    assert _cdp_fetch_patterns([("**/batchexecute*", lambda *_a: None)]) == [
+        {"urlPattern": "*/batchexecute*", "resourceType": "XHR"},
+        {"urlPattern": "*/batchexecute*", "resourceType": "Fetch"},
+    ]
+    assert (
+        _cdp_fetch_patterns([("**/a*", lambda *_a: None), (re.compile("b"), lambda *_a: None)])
+        is None
+    )
+    assert _cdp_fetch_patterns([(lambda _u: True, lambda *_a: None)]) is None
+
+
+@pytest.mark.asyncio
+async def test_spawn_bg_logs_unhandled_exception(monkeypatch: pytest.MonkeyPatch) -> None:
+    from gflow_cli.api import _ego_engine
+
+    logged: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        _ego_engine.log,
+        "warning",
+        lambda ev, **kw: logged.append((ev, kw)),
+    )
+    bridge = _ego_engine._EgoBridgeClient(space_name="bg-err-test")
+
+    async def _boom() -> None:
+        raise RuntimeError("boom-bg")
+
+    bridge.spawn_bg(_boom())
+    await asyncio.sleep(0.05)
+    assert logged == [("ego_bridge.bg_task_error", {"error": "RuntimeError", "detail": "boom-bg"})]
+    assert bridge._bg_tasks == set()  # noqa: SLF001
 
 
 def test_ego_locator_chain_composition() -> None:
@@ -118,6 +152,8 @@ async def _start_local_test_server() -> tuple[asyncio.AbstractServer, str]:
     <div class="item">Beta Item</div>
     <div class="item">Gamma</div>
     <input id="title-input" type="text" />
+    <input id="opacity-zero-range" type="range" min="0" max="12"
+           style="opacity:0;width:120px;height:24px" />
     <div id="prompt-box" role="textbox" contenteditable="true" aria-label="Prompt"></div>
     <div id="banner">Cookie Banner <button id="dismiss-banner"
          onclick="document.getElementById('banner').remove()">Dismiss</button></div>
@@ -236,6 +272,7 @@ async def test_live_ego_taskspace_selectors_actions_and_network_routing() -> Non
         title_input = page.locator("#title-input")
         await title_input.fill("Scene 1")
         assert await title_input.input_value() == "Scene 1"
+        assert await page.locator("#opacity-zero-range").is_visible() is True
         prompt_box = page.get_by_role("textbox", name="Prompt")
         await prompt_box.fill("A glowing lantern in rain")
         assert "glowing lantern" in (await prompt_box.inner_text())
